@@ -1,6 +1,6 @@
 import streamlit as st
 import streamlit.components.v1 as components
-import whisper
+from faster_whisper import WhisperModel
 import tempfile
 import os
 import re
@@ -9,7 +9,7 @@ from pythainlp.tokenize import word_tokenize
 from youtube_transcript_api import YouTubeTranscriptApi
 
 # ==============================================================================
-# 1. ตั้งค่าหน้าเว็บและธีมสีม่วงพาสเทลสุดน่ารัก (Pastel Purple & Soft UI)
+# 1. ตั้งค่าหน้าเว็บและธีมสีม่วงพาสเทล (Pastel Purple & Soft UI)
 # ==============================================================================
 st.set_page_config(
     page_title="ED-PULSE | ห้องเรียนภาษามือ AI สุดน่ารัก",
@@ -88,7 +88,7 @@ def format_timestamp(seconds):
 
 @st.cache_resource
 def load_whisper_model():
-    return whisper.load_model("tiny")
+    return WhisperModel("tiny", device="cpu", compute_type="int8")
 
 def extract_video_id(url):
     match = re.search(r"(?:v=|\/|youtu\.be\/)([0-9A-Za-z_-]{11})", url)
@@ -968,19 +968,21 @@ if media_source:
                         st.session_state["selected_sign_idx"] = -1
                         st.success("ดึงคำบรรยายสำเร็จ!")
                 else:
-                    with st.spinner("กำลังถอดเสียงพูดภาษาไทยด้วย AI Whisper (ใช้ได้กับทุกคลิป)..."):
+                    with st.spinner("กำลังถอดเสียงพูดภาษาไทยด้วย AI Whisper..."):
                         model = load_whisper_model()
-                        result = model.transcribe(media_source, language="th")
+                        segments_gen, _ = model.transcribe(media_source, language="th")
                         formatted_lines = []
                         seg_records = []
-                        for i, segment in enumerate(result["segments"], start=1):
-                            start_time = format_timestamp(segment["start"])
-                            end_time = format_timestamp(segment["end"])
-                            text = segment["text"].strip()
+                        raw_list = []
+                        for i, segment in enumerate(segments_gen, start=1):
+                            start_time = format_timestamp(segment.start)
+                            end_time = format_timestamp(segment.end)
+                            text = segment.text.strip()
                             formatted_lines.append(f"{i}\n{start_time} --> {end_time}\n{text}\n")
                             seg_records.append({"id": i, "time": f"{start_time[:8]} - {end_time[:8]}", "text": text})
+                            raw_list.append(text)
                         st.session_state["subtitle_text"] = "\n".join(formatted_lines)
-                        st.session_state["raw_text"] = result["text"].strip()
+                        st.session_state["raw_text"] = " ".join(raw_list)
                         st.session_state["segments"] = seg_records
                         st.session_state["selected_sign_idx"] = -1
                         st.success("ถอดเสียงเสร็จสมบูรณ์!")
