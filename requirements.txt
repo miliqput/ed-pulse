@@ -1,4 +1,4 @@
 streamlit
-openai-whisper
+faster-whisper
 pythainlp
 youtube-transcript-api
