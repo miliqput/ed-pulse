@@ -3,3 +3,4 @@ yt-dlp
 youtube-transcript-api
 faster-whisper
 pythainlp
+python-crfsuite
