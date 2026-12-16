@@ -1,6 +1,5 @@
 streamlit
+yt-dlp
+youtube-transcript-api
 faster-whisper
 pythainlp
-youtube-transcript-api
-yt-dlp
-python-crfsuite
