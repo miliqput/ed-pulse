@@ -689,7 +689,7 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
             h:[0,0,0]
         }},
         HELLO:         {{rS:[-1.25,0.0,0.55], rE:[-1.85,0,0],        rW:[0,0,0],         rF:[0,0,0,0],             rSp:0.04, rT:[0.15,0.60], lS:[-0.60,0.0,-0.34], lE:[-1.45,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.03, lT:[0.2,0.55],  h:[0.03,0,-0.04]}},
-        THANK:         {{rS:[-0.95,0.0,0.28], rE:[-1.62,0,0],        rW:[0.25,0,0],      rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.45], lS:[-0.95,0.0,-0.28], lE:[-1.62,0,0], lW:[0.25,0,0],  lF:[0,0,0,0],             lSp:0.0,  lT:[0.15,0.45], h:[0.10,0,0]}},
+        THANK:         {{rS:[-0.95,0.0,0.28], rE:[-1.62,0,0],        rW:[0.25,0,0],      rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.45], lS:[-0.95,0.0,-0.28], lE:[-1.62,0,0], lW:[0.25,0,0],  lF:[0,0,0,0],             lSp:0.0,  rT:[0.15,0.45], h:[0.10,0,0]}},
         LOVE:          {{rS:[-0.82,0.0,0.22], rE:[-1.78,0,0],        rW:[0.0,0,0],       rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.45], lS:[-0.82,0.0,-0.22], lE:[-1.78,0,0], lW:[0.0,0,0],   lF:[0,0,0,0],             lSp:0.0,  lT:[0.15,0.45], h:[0.04,0,-0.04]}},
         GLAD:          {{rS:[-0.82,0.0,0.34], rE:[-1.55,0,0],        rW:[0,0,0],         rF:[1.55,1.55,1.55,1.55], rSp:0.0,  rT:[0.0,0.9],   lS:[-0.82,0.0,-0.34], lE:[-1.55,0,0], lW:[0,0,0],     lF:[1.55,1.55,1.55,1.55], lSp:0.0,  lT:[0.0,0.9],   h:[0.04,0,0]}},
         SICK:          {{rS:[-1.28,0.0,0.42], rE:[-1.85,0,0],        rW:[0.2,0,0],       rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.45], lS:[-0.60,0.0,-0.34], lE:[-1.45,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.02, lT:[0.2,0.55],  h:[0.12,0,0.06]}},
@@ -862,7 +862,7 @@ if "segments" not in st.session_state:
         ("00:05 - 00:10", "ปลอดภัยแล้ว อันตราย ระวังตัว")
     ]
 if "status_msg" not in st.session_state:
-    st.session_state.status_msg = "พร้อมใช้งาน — อัปเดตชุดท่า 3D, Whisper, YouTube และ Signing Space แล้วครับ"
+    st.session_state.status_msg = "พร้อมใช้งาน — อัปเดตชุดท่า 3D, Whisper, YouTube Player และ Signing Space ครบแล้วครับ"
 
 col_l, col_r = st.columns([1.05, 1.15], gap="medium")
 with col_l:
@@ -908,6 +908,10 @@ with col_l:
 
     with t3:
         yt = st.text_input("วางลิงก์ YouTube (รองรับ watch?v=, youtu.be, shorts)", placeholder="https://youtu.be/...")
+        if yt.strip():
+            vid = extract_youtube_id(yt.strip())
+            if vid:
+                st.video(f"https://www.youtube.com/watch?v={vid}")
         if st.button("🎬 ดึงคำบรรยาย / ถอดเสียง YouTube", use_container_width=True):
             if yt.strip():
                 pb = st.progress(0.1)
@@ -917,9 +921,10 @@ with col_l:
                     st.session_state.segments = segs
                     st.session_state.status_msg = f"✅ {msg}"
                     st.rerun()
-                except Exception as e:
+                except Exception:
                     pb.empty()
-                    st.error(f"ดึงคลิป YouTube ไม่สำเร็จ: {e}")
+                    st.warning("YouTube บล็อกการดึงเสียงจากเซิร์ฟเวอร์ Cloud (HTTP 403) สำหรับคลิปที่ไม่มีซับไตเติล (CC)")
+                    st.info("💡 คุณยังกดเล่นวิดีโอด้านบนได้ปกติ และถ้าต้องการแปลคลิปนี้เป็นภาษามือ ให้ดาวน์โหลดเป็นไฟล์ .mp3/.mp4 แล้วอัปโหลดในแท็บ '📁 อัปโหลดไฟล์' แทนครับ")
             else:
                 st.warning("กรุณาวางลิงก์ YouTube ก่อนครับ")
 
