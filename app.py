@@ -32,7 +32,7 @@ html, body, [class*="css"] { font-family: 'Prompt', sans-serif; }
 """, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------
-# 1. พจนานุกรมคำไทย -> ท่าภาษามือ (รวมครบทุกชุดจากภาพและวิดีโออ้างอิง)
+# 1. พจนานุกรมคำไทย -> ท่าภาษามือ + สะกดนิ้วมือ (ไทย/อังกฤษ)
 # ------------------------------------------------------------------
 SIGN_LEXICON = {
     # ประโยคฉุกเฉิน
@@ -313,13 +313,13 @@ def build_sign_sequence(segments):
     return seq
 
 # ------------------------------------------------------------------
-# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper) & YouTube (Bypass 403)
+# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper) & YouTube (Multi-Fallback)
 # ------------------------------------------------------------------
 def has_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None
 
 @st.cache_resource
-def load_whisper(size="small"):
+def load_whisper(size="base"):
     from faster_whisper import WhisperModel
     return WhisperModel(size, device="cpu", compute_type="int8")
 
@@ -327,7 +327,7 @@ def format_sec(sec):
     sec = max(0, float(sec))
     return f"{int(sec // 60):02d}:{int(sec % 60):02d}"
 
-def transcribe_full(path, model_size="small", pbar=None):
+def transcribe_full(path, model_size="base", pbar=None):
     if not has_ffmpeg():
         raise RuntimeError("ไม่พบโปรแกรม FFmpeg ในเครื่องนี้ กรุณาติดตั้งก่อนใช้งานครับ")
     wav = os.path.join(tempfile.gettempdir(), f"edpulse_{uuid.uuid4().hex}.wav")
@@ -355,16 +355,25 @@ def extract_youtube_id(url: str):
         if m: return m.group(1)
     return None
 
-def process_youtube(url, model_size="small", pbar=None):
+def process_youtube(url, model_size="base", pbar=None):
     vid = extract_youtube_id(url)
     if not vid:
         raise ValueError("ลิงก์ YouTube ไม่ถูกต้อง กรุณาวางลิงก์เช่น https://youtu.be/... หรือ https://www.youtube.com/watch?v=...")
 
+    # ลำดับที่ 1: ดึงซับไตเติลภาษาไทย (รองรับทั้งซับจริงและซับอัตโนมัติ)
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
-        if pbar: pbar.progress(0.25, text="กำลังค้นหาคำบรรยายไทยจาก YouTube...")
-        tlist = YouTubeTranscriptApi().list(vid) if hasattr(YouTubeTranscriptApi, "fetch") else YouTubeTranscriptApi.list_transcripts(vid)
-        raw = tlist.find_transcript(['th']).fetch()
+        if pbar: pbar.progress(0.25, text="กำลังค้นหาคำบรรยายไทย (CC) จาก YouTube...")
+        api = YouTubeTranscriptApi()
+        if hasattr(api, "list"):
+            tlist = api.list(vid)
+        else:
+            tlist = YouTubeTranscriptApi.list_transcripts(vid)
+        try:
+            raw = tlist.find_transcript(['th']).fetch()
+        except Exception:
+            raw = tlist.find_generated_transcript(['th']).fetch()
+
         segs, buf, bs, be = [], [], None, 0.0
         for it in raw:
             ts = it.start if hasattr(it, "start") else it["start"]
@@ -383,36 +392,48 @@ def process_youtube(url, model_size="small", pbar=None):
     except Exception:
         pass
 
-    if pbar: pbar.progress(0.4, text="คลิปนี้ไม่มีซับไทย กำลังดาวน์โหลดเสียงจาก YouTube...")
+    # ลำดับที่ 2: ดาวน์โหลดเสียงผ่าน yt-dlp โดยสลับโปรไฟล์จำลองเครื่องอัตโนมัติ 3 แบบ
     import yt_dlp
-    out_tpl = os.path.join(tempfile.gettempdir(), f"{vid}_{uuid.uuid4().hex}.%(ext)s")
-    ydl_opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "noplaylist": True,
-        "format": "bestaudio[ext=m4a]/bestaudio/best",
-        "outtmpl": out_tpl,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["android", "ios", "web"]
+    last_err = None
+    client_profiles = [
+        ["tv"],
+        ["mweb"],
+        ["android", "ios"],
+    ]
+    for i, clients in enumerate(client_profiles):
+        if pbar:
+            pbar.progress(0.35 + i * 0.12, text=f"คลิปนี้ไม่มีซับไทย กำลังลองดึงเสียง (วิธีที่ {i+1}/3: {','.join(clients)})...")
+        out_tpl = os.path.join(tempfile.gettempdir(), f"{vid}_{uuid.uuid4().hex}.%(ext)s")
+        ydl_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            "outtmpl": out_tpl,
+            "extractor_args": {"youtube": {"player_client": clients}},
+            "http_headers": {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
             }
-        },
-        "http_headers": {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         }
-    }
-    dl_path = None
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
-            dl_path = ydl.prepare_filename(info)
-        if not dl_path or not os.path.exists(dl_path):
-            raise RuntimeError("ไม่สามารถดาวน์โหลดไฟล์เสียงจากคลิปนี้ได้ แนะนำให้ดาวน์โหลดไฟล์แล้วใช้แท็บ 'อัปโหลดไฟล์' แทนครับ")
-        return transcribe_full(dl_path, model_size, pbar), "ถอดเสียงจากวิดีโอ YouTube สำเร็จ"
-    finally:
-        if dl_path and os.path.exists(dl_path):
-            try: os.remove(dl_path)
-            except Exception: pass
+        dl_path = None
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+                dl_path = ydl.prepare_filename(info)
+            if dl_path and os.path.exists(dl_path) and os.path.getsize(dl_path) > 1000:
+                return transcribe_full(dl_path, model_size, pbar), "ถอดเสียงจากวิดีโอ YouTube สำเร็จ"
+        except Exception as e:
+            last_err = e
+        finally:
+            if dl_path and os.path.exists(dl_path):
+                try: os.remove(dl_path)
+                except Exception: pass
+
+    raise RuntimeError(
+        "YouTube บล็อกการดาวน์โหลดไฟล์เสียงจากเซิร์ฟเวอร์ Streamlit Cloud (HTTP 403)\n"
+        "💡 วิธีแก้ไข: ดาวน์โหลดคลิปเป็นไฟล์ .mp3 หรือ .mp4 เก็บไว้ในเครื่อง/iPad ก่อน "
+        "แล้วนำไปอัปโหลดผ่านแท็บ '📁 อัปโหลดไฟล์' แทนครับ (ใช้งานได้ 100%)"
+    )
 
 STOP = {"ที่","ซึ่ง","และ","หรือ","แต่","ก็","จะ","ได้","ให้","ว่า","เป็น","คือ","มี","ใน","ของ","กับ","จาก","อยู่","แล้ว","นะ","ครับ","ค่ะ","คะ","เลย","มาก","นี้","นั้น","การ","ความ"}
 def summarize_content(text, n=4):
@@ -427,12 +448,12 @@ def summarize_content(text, n=4):
     return top or [text], kws
 
 # ------------------------------------------------------------------
-# 3. โมเดลล่ามภาษามือ 3D (Ease-Out + Non-Manual Markers + Fingerspelling)
+# 3. โมเดลล่ามภาษามือ 3D (Ease-Out + Non-Manual Markers + Touch iPad)
 # ------------------------------------------------------------------
 def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
     seq_json = json.dumps(sign_sequence, ensure_ascii=False)
     html = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-    html,body{{margin:0;padding:0;overflow:hidden;background:#0F172A;font-family:'Prompt',sans-serif;}}
+    html,body{{margin:0;padding:0;overflow:hidden;background:#0F172A;font-family:'Prompt',sans-serif;touch-action:none;}}
     #c{{width:100%;height:385px;position:relative;background:radial-gradient(circle at 50% 35%,#1E3A8A,#0F172A);border:2px solid #334155;border-radius:14px;box-sizing:border-box;overflow:hidden;}}
     #b{{position:absolute;top:8px;left:8px;background:#0F766E;color:#FFF;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;z-index:10;}}
     #ctr{{position:absolute;top:8px;right:8px;display:flex;gap:5px;z-index:10;}}
@@ -444,7 +465,7 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
     </style><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script></head><body>
     <div id="c"><div id="b">🤟 ล่ามภาษามือสากล 3D (IS + Natural Motion)</div>
     <div id="ctr"><button class="btn" onclick="tp()" id="pb">⏸️ พัก</button><button class="btn" onclick="rp()">🔄 ซ้ำ</button><button class="btn" onclick="rc()">🎥 ตรง</button></div>
-    <div id="sub"><div id="gp">โครงสร้างภาษามือ</div><p id="st">กำลังโหลด...</p><p id="at">ลากเมาส์หมุนดูองศามือได้</p></div></div>
+    <div id="sub"><div id="gp">โครงสร้างภาษามือ</div><p id="st">กำลังโหลด...</p><p id="at">ใช้นิ้วหรือเมาส์ลากหมุนดูองศามือได้</p></div></div>
     <script>
     const seq={seq_json}, spd={speed_multiplier};
     const el=document.getElementById('c');
@@ -620,9 +641,15 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
     }};
 
     let dr=false,px=0,py=0,ry=0,rx=0.05,paused=false,idx=0,se=0,clk=0,lt=performance.now();
+    // Mouse Events (PC/Mac)
     el.addEventListener('mousedown',e=>{{dr=true;px=e.clientX;py=e.clientY;}});
     window.addEventListener('mouseup',()=>dr=false);
     window.addEventListener('mousemove',e=>{{if(!dr)return;ry+=(e.clientX-px)*0.008;rx=Math.max(-0.25,Math.min(0.45,rx+(e.clientY-py)*0.006));px=e.clientX;py=e.clientY;}});
+    // Touch Events (iPad / Mobile)
+    el.addEventListener('touchstart',e=>{{if(e.touches.length===1){{dr=true;px=e.touches[0].clientX;py=e.touches[0].clientY;}}}}, {{passive:true}});
+    window.addEventListener('touchend',()=>dr=false);
+    window.addEventListener('touchmove',e=>{{if(!dr||e.touches.length!==1)return;ry+=(e.touches[0].clientX-px)*0.009;rx=Math.max(-0.25,Math.min(0.45,rx+(e.touches[0].clientY-py)*0.007));px=e.touches[0].clientX;py=e.touches[0].clientY;}}, {{passive:true}});
+
     function rc(){{ry=0;rx=0.05;}}
     function tp(){{paused=!paused;document.getElementById('pb').innerText=paused?'▶️ ต่อ':'⏸️ พัก';}}
     function rp(){{idx=0;se=0;paused=false;document.getElementById('pb').innerText='⏸️ พัก';}}
@@ -732,7 +759,7 @@ if "segments" not in st.session_state:
         ("00:05 - 00:10", "ปลอดภัยแล้ว อันตราย ระวังตัว")
     ]
 if "status_msg" not in st.session_state:
-    st.session_state.status_msg = "พร้อมใช้งาน — อัปเดตท่าเคลื่อนไหวแบบธรรมชาติและคลังคำศัพท์ครบทุกชุดแล้วครับ"
+    st.session_state.status_msg = "พร้อมใช้งาน — อัปเดตระบบ Touch สำหรับ iPad และ Multi-Fallback YouTube แล้วครับ"
 
 col_l, col_r = st.columns([1.05, 1.15], gap="medium")
 with col_l:
@@ -756,7 +783,7 @@ with col_l:
         if not has_ffmpeg():
             st.warning("⚠️ เครื่องนี้ยังไม่มี FFmpeg สำหรับแปลงไฟล์เสียง/วิดีโอ")
         up = st.file_uploader("รองรับ MP4, MOV, MKV, MP3, WAV, M4A, OGG", type=["mp4", "mov", "mkv", "mp3", "wav", "m4a", "ogg"])
-        ms = st.selectbox("โมเดลถอดเสียง Whisper", ["base", "small"], index=1, key="up_model")
+        ms = st.selectbox("โมเดลถอดเสียง Whisper (แนะนำ base บน Cloud เพื่อประหยัด RAM)", ["base", "small"], index=0, key="up_model")
         if up and st.button("🚀 ถอดเสียงจากไฟล์และแปล", use_container_width=True):
             ext = os.path.splitext(up.name)[1] or ".mp4"
             tp = os.path.join(tempfile.gettempdir(), f"ed_up_{uuid.uuid4().hex}{ext}")
@@ -782,7 +809,7 @@ with col_l:
             if yt.strip():
                 pb = st.progress(0.1)
                 try:
-                    segs, msg = process_youtube(yt.strip(), "small", pb)
+                    segs, msg = process_youtube(yt.strip(), "base", pb)
                     pb.empty()
                     st.session_state.segments = segs
                     st.session_state.status_msg = f"✅ {msg}"
@@ -803,7 +830,7 @@ with col_l:
             try:
                 with open(mp, "wb") as f:
                     f.write(au.getbuffer())
-                st.session_state.segments = transcribe_full(mp, "small", pb)
+                st.session_state.segments = transcribe_full(mp, "base", pb)
                 pb.empty()
                 st.session_state.status_msg = "✅ แปลจากเสียงพูดสดสำเร็จ"
                 st.rerun()
@@ -834,5 +861,5 @@ with col_r:
     st.markdown('<div class="panel-card"><div class="panel-title">🤟 3. ล่ามภาษามือสากล 3D (International Sign)</div>', unsafe_allow_html=True)
     spd = st.slider("ความเร็วท่าภาษามือ", 0.4, 1.2, 0.75, 0.05)
     render_3d_avatar(build_sign_sequence(st.session_state.segments), speed_multiplier=spd)
-    st.caption("💡 ลากเมาส์หมุนดูองศามือได้รอบด้าน หรือกด '⏸️ พัก' เพื่อหยุดดูรูปนิ้วแต่ละท่า")
+    st.caption("💡 ใช้นิ้วสัมผัสหรือเมาส์ลากหมุนดูองศามือได้รอบด้าน หรือกด '⏸️ พัก' เพื่อหยุดดูรูปนิ้วแต่ละท่า")
     st.markdown('</div>', unsafe_allow_html=True)
