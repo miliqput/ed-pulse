@@ -9,10 +9,10 @@ from faster_whisper import WhisperModel
 import yt_dlp
 from tsl_engine import convert_thai_to_tsl_gloss
 
-st.set_page_config(page_title="ED-PULSE | แปลภาษาไทยเป็นภาษามือ", page_icon="🤟", layout="wide")
+st.set_page_config(page_title="ED-PULSE | แปลภาษาไทยเป็นภาษามือ", page_icon="🤟", layout="centered")
 
 st.title("🤟 ED-PULSE: Thai-to-TSL Translator")
-st.caption("ระบบแปลงข้อความ ไฟล์เสียง YouTube และ TikTok เป็นภาษามือไทย (TSL) พร้อมโมเดล Avatar แสดงท่าทางและสีหน้า")
+st.caption("ระบบแปลงเสียงพูด ข้อความ ไฟล์เสียง YouTube และ TikTok เป็นภาษามือไทย (TSL)")
 
 @st.cache_resource
 def load_whisper():
@@ -37,7 +37,7 @@ def download_audio_with_ytdlp(url: str) -> str:
         "no_warnings": True,
         "extractor_args": {
             "youtube": {
-                "player_client": ["android", "web"],
+                "player_client": ["android", "ios", "web"],
             }
         },
         "http_headers": {
@@ -61,28 +61,26 @@ def download_audio_with_ytdlp(url: str) -> str:
     raise RuntimeError("ไม่สามารถแปลงไฟล์เสียงจากลิงก์นี้ได้")
 
 def render_avatar_player(steps: list):
-    """สร้างโมเดล Avatar (SVG + JS Animation) ที่ขยับแขน มือ และสีหน้าตามแต่ละคำ"""
+    """โมเดล Avatar (SVG + JS) แสดงท่าทางและสีหน้า"""
     steps_json = json.dumps(steps, ensure_ascii=False)
     html_code = f"""
     <!DOCTYPE html>
     <html>
     <head>
     <style>
-      body {{ font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 10px; background: #f4f7fb; color: #1e293b; }}
-      .card {{ background: white; border-radius: 18px; padding: 20px; box-shadow: 0 8px 24px rgba(15,23,42,0.08); max-width: 680px; margin: 0 auto; text-align: center; }}
-      .stage {{ background: linear-gradient(180deg, #e0f2fe 0%, #f8fafc 100%); border-radius: 14px; padding: 10px; position: relative; }}
-      .badge {{ position: absolute; top: 12px; left: 12px; background: #0f172a; color: #fff; font-size: 12px; padding: 4px 10px; border-radius: 999px; }}
-      .nms-badge {{ position: absolute; top: 12px; right: 12px; background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid #fcd34d; }}
-      svg {{ width: 100%; max-width: 300px; height: 270px; overflow: visible; }}
+      body {{ font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 8px; background: transparent; color: #1e293b; }}
+      .card {{ background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; max-width: 560px; margin: 0 auto; text-align: center; }}
+      .stage {{ background: #f8fafc; border-radius: 12px; padding: 8px; position: relative; }}
+      .badge {{ position: absolute; top: 10px; left: 10px; background: #0f172a; color: #fff; font-size: 12px; padding: 3px 9px; border-radius: 999px; }}
+      .nms-badge {{ position: absolute; top: 10px; right: 10px; background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid #fcd34d; }}
+      svg {{ width: 100%; max-width: 260px; height: 235px; overflow: visible; }}
       .limb {{ transition: all 0.55s cubic-bezier(0.34, 1.56, 0.64, 1); stroke-linecap: round; stroke-linejoin: round; }}
-      .word-box {{ margin-top: 12px; }}
-      .word-title {{ font-size: 26px; font-weight: 700; color: #0284c7; margin: 4px 0; }}
-      .word-hint {{ font-size: 14px; color: #475569; min-height: 22px; }}
-      .controls {{ margin-top: 14px; display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }}
-      button {{ border: none; padding: 8px 16px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; background: #0284c7; color: white; transition: 0.2s; }}
-      button:hover {{ background: #0369a1; }}
+      .word-title {{ font-size: 22px; font-weight: 700; color: #0284c7; margin: 8px 0 2px; }}
+      .word-hint {{ font-size: 13px; color: #475569; min-height: 20px; }}
+      .controls {{ margin-top: 12px; display: flex; justify-content: center; gap: 8px; }}
+      button {{ border: none; padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; background: #0284c7; color: white; }}
       button.secondary {{ background: #e2e8f0; color: #1e293b; }}
-      .progress {{ margin-top: 10px; font-size: 13px; color: #64748b; }}
+      .progress {{ margin-top: 8px; font-size: 12px; color: #64748b; }}
     </style>
     </head>
     <body>
@@ -91,37 +89,26 @@ def render_avatar_player(steps: list):
           <div class="badge" id="modeBadge">SIGN</div>
           <div class="nms-badge" id="nmsBadge">สีหน้า: ปกติ</div>
           <svg viewBox="0 0 260 240">
-            <!-- Body -->
             <path d="M85,235 L85,155 Q85,130 130,130 Q175,130 175,155 L175,235 Z" fill="#0284c7"/>
             <path d="M112,130 L130,160 L148,130 Z" fill="#e0f2fe"/>
-            <!-- Neck -->
             <rect x="119" y="110" width="22" height="24" rx="8" fill="#fdba74"/>
-            <!-- Head -->
             <g id="headGroup" class="limb">
               <circle cx="130" cy="78" r="38" fill="#fed7aa" stroke="#f59e0b" stroke-width="1.5"/>
-              <!-- Hair -->
               <path d="M92,74 Q92,34 130,34 Q168,34 168,74 Q158,52 130,52 Q102,52 92,74 Z" fill="#1e293b"/>
-              <!-- Eyebrows -->
               <path id="browL" class="limb" d="M108,68 Q115,65 122,68" stroke="#1e293b" stroke-width="3" fill="none"/>
               <path id="browR" class="limb" d="M138,68 Q145,65 152,68" stroke="#1e293b" stroke-width="3" fill="none"/>
-              <!-- Eyes -->
               <circle cx="115" cy="78" r="4" fill="#1e293b"/>
               <circle cx="145" cy="78" r="4" fill="#1e293b"/>
-              <!-- Mouth -->
               <path id="mouth" class="limb" d="M118,95 Q130,101 142,95" stroke="#9a3412" stroke-width="3" fill="none"/>
             </g>
-            <!-- Left Arm -->
             <polyline id="leftArm" class="limb" points="88,145 55,185 75,215" fill="none" stroke="#fdba74" stroke-width="14"/>
             <circle id="leftHand" class="limb" cx="75" cy="215" r="10" fill="#fb923c" stroke="#fff" stroke-width="2"/>
-            <!-- Right Arm -->
             <polyline id="rightArm" class="limb" points="172,145 205,185 185,215" fill="none" stroke="#fdba74" stroke-width="14"/>
             <circle id="rightHand" class="limb" cx="185" cy="215" r="10" fill="#fb923c" stroke="#fff" stroke-width="2"/>
           </svg>
         </div>
-        <div class="word-box">
-          <div class="word-title" id="wordTitle">-</div>
-          <div class="word-hint" id="wordHint">-</div>
-        </div>
+        <div class="word-title" id="wordTitle">-</div>
+        <div class="word-hint" id="wordHint">-</div>
         <div class="controls">
           <button class="secondary" onclick="prevStep()">◀ ก่อนหน้า</button>
           <button id="playBtn" onclick="togglePlay()">⏸ หยุดเล่น</button>
@@ -132,10 +119,7 @@ def render_avatar_player(steps: list):
 
       <script>
         const steps = {steps_json};
-        let idx = 0;
-        let playing = true;
-        let timer = null;
-
+        let idx = 0, playing = true, timer = null;
         const POSES = {{
           greet:          {{ la: "88,145 60,185 80,210", ra: "172,145 205,115 162,65", lh: [80,210], rh: [162,65] }},
           thank:          {{ la: "88,145 60,185 80,210", ra: "172,145 190,170 138,148", lh: [80,210], rh: [138,148] }},
@@ -218,34 +202,21 @@ def render_avatar_player(steps: list):
           setExpression(s.nms);
         }}
 
-        function nextStep() {{
-          if (!steps.length) return;
-          idx = (idx + 1) % steps.length;
-          renderStep();
-        }}
-        function prevStep() {{
-          if (!steps.length) return;
-          idx = (idx - 1 + steps.length) % steps.length;
-          renderStep();
-        }}
+        function nextStep() {{ if (steps.length) {{ idx = (idx + 1) % steps.length; renderStep(); }} }}
+        function prevStep() {{ if (steps.length) {{ idx = (idx - 1 + steps.length) % steps.length; renderStep(); }} }}
         function togglePlay() {{
           playing = !playing;
           document.getElementById('playBtn').textContent = playing ? '⏸ หยุดเล่น' : '▶ เล่นต่อ';
-          if (playing) startLoop();
-          else clearInterval(timer);
+          if (playing) startLoop(); else clearInterval(timer);
         }}
-        function startLoop() {{
-          clearInterval(timer);
-          timer = setInterval(nextStep, 2200);
-        }}
-
+        function startLoop() {{ clearInterval(timer); timer = setInterval(nextStep, 2200); }}
         renderStep();
         if (steps.length > 1) startLoop();
       </script>
     </body>
     </html>
     """
-    components.html(html_code, height=450)
+    components.html(html_code, height=400)
 
 def render_tsl_output(text: str):
     if not text.strip():
@@ -254,37 +225,50 @@ def render_tsl_output(text: str):
 
     result = convert_thai_to_tsl_gloss(text)
 
-    col_left, col_right = st.columns([1.15, 1])
-    with col_left:
-        st.subheader("🎬 โมเดล Avatar แสดงท่าทาง")
-        render_avatar_player(result["steps"])
+    st.subheader("1. โมเดล Avatar แสดงท่าทาง")
+    render_avatar_player(result["steps"])
 
-    with col_right:
-        st.subheader("📝 ข้อความต้นฉบับ")
-        st.info(result["original"])
+    st.subheader("2. ข้อความต้นฉบับ")
+    st.info(result["original"])
 
-        st.subheader("🔄 ลำดับประโยคภาษามือไทย (TSL Gloss)")
-        st.success(result["gloss_sequence"] if result["gloss_sequence"] else "(ไม่มีคำสำคัญ)")
-        st.caption(f"**สีหน้า/อารมณ์ที่ต้องแสดง (NMS):** {result['nms']}")
+    st.subheader("3. ลำดับประโยคภาษามือไทย (TSL Gloss)")
+    st.success(result["gloss_sequence"] if result["gloss_sequence"] else "(ไม่มีคำสำคัญ)")
+    st.caption(f"**สีหน้า/อารมณ์ที่ต้องแสดง (NMS):** {result['nms']}")
 
-        st.subheader("📋 รายละเอียดท่าทางทีละคำ")
-        for idx, step in enumerate(result["steps"], start=1):
-            with st.container(border=True):
-                if step["mode"] == "SIGN":
-                    st.markdown(f"**{idx}. {step['word']}** (`{step['gloss']}`) — 🟢 ท่าภาษามือ")
-                    st.write(f"วิธีทำท่า: {step['hint']}")
-                    st.caption(f"สีหน้า (NMS): {step['nms']}")
-                else:
-                    st.markdown(f"**{idx}. {step['word']}** — 🟡 สะกดนิ้วมือ")
-                    st.write(step["hint"])
+    st.subheader("4. รายละเอียดท่าทางทีละคำ")
+    for idx, step in enumerate(result["steps"], start=1):
+        with st.container(border=True):
+            if step["mode"] == "SIGN":
+                st.markdown(f"**{idx}. {step['word']}** (`{step['gloss']}`) — 🟢 ท่าภาษามือ")
+                st.write(f"วิธีทำท่า: {step['hint']}")
+                st.caption(f"สีหน้า (NMS): {step['nms']}")
+            else:
+                st.markdown(f"**{idx}. {step['word']}** — 🟡 สะกดนิ้วมือ")
+                st.write(step["hint"])
 
-# --- เมนูหลัก 4 แท็บ ---
-tab_text, tab_audio, tab_yt, tab_tt = st.tabs([
+# --- เมนูหลัก 5 แท็บ (เอาอัดเสียงสดกลับมาแล้ว) ---
+tab_mic, tab_text, tab_audio, tab_yt, tab_tt = st.tabs([
+    "🎤 อัดเสียงพูด",
     "📝 พิมพ์ข้อความ",
-    "🎙️ อัปโหลดไฟล์เสียง",
+    "📁 อัปโหลดไฟล์เสียง",
     "📺 ลิงก์ YouTube",
     "🎵 ลิงก์ TikTok"
 ])
+
+with tab_mic:
+    st.write("กดรูปไมโครโฟนเพื่อพูดภาษาไทย แล้วกดแปลได้ทันที")
+    recorded_audio = st.audio_input("บันทึกเสียงพูด")
+    if recorded_audio is not None and st.button("ถอดเสียงที่อัดและแปล", key="btn_mic", type="primary"):
+        with st.spinner("กำลังถอดเสียงภาษาไทย..."):
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp:
+                tmp.write(recorded_audio.getvalue())
+                tmp_path = tmp.name
+            try:
+                transcript_text = transcribe_audio_file(tmp_path)
+                render_tsl_output(transcript_text)
+            finally:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
 
 with tab_text:
     user_text = st.text_area(
@@ -333,14 +317,18 @@ with tab_yt:
                 if full_text:
                     render_tsl_output(full_text)
                 else:
-                    st.info("ไม่พบซับอัตโนมัติ กำลังดาวน์โหลดเสียงและถอดคำด้วย Whisper...")
+                    st.info("ไม่พบซับอัตโนมัติ กำลังลองดาวน์โหลดเสียงด้วย Whisper...")
                     audio_path = None
                     try:
                         audio_path = download_audio_with_ytdlp(yt_url)
                         full_text = transcribe_audio_file(audio_path)
                         render_tsl_output(full_text)
-                    except Exception as e:
-                        st.error(f"เกิดข้อผิดพลาดในการถอดเสียง: {e}")
+                    except Exception:
+                        st.warning(
+                            "YouTube บล็อกการดาวน์โหลดเสียงจากเซิร์ฟเวอร์ (403 Forbidden) "
+                            "แนะนำให้ดาวน์โหลดไฟล์เสียงลงเครื่องแล้วอัปโหลดในแท็บ **'อัปโหลดไฟล์เสียง'** "
+                            "หรือใช้แท็บ **'อัดเสียงพูด'** แทนครับ"
+                        )
                     finally:
                         if audio_path and os.path.exists(audio_path):
                             os.remove(audio_path)
@@ -358,7 +346,7 @@ with tab_tt:
                     full_text = transcribe_audio_file(audio_path)
                     render_tsl_output(full_text)
                 except Exception as e:
-                    st.error(f"ไม่สามารถดึงเสียงจาก TikTok นี้ได้: {e}")
+                    st.warning(f"ไม่สามารถดึงเสียงจาก TikTok นี้ได้ ({e}) ลองอัปโหลดไฟล์เสียงในแท็บ 'อัปโหลดไฟล์เสียง' แทนครับ")
                 finally:
                     if audio_path and os.path.exists(audio_path):
                         os.remove(audio_path)
