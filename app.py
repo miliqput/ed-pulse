@@ -1,3 +1,4 @@
+python -m streamlit run app.py
 import streamlit as st
 import streamlit.components.v1 as components
 import json, re, os, shutil, subprocess, tempfile, uuid
@@ -32,9 +33,35 @@ html, body, [class*="css"] { font-family: 'Prompt', sans-serif; }
 """, unsafe_allow_html=True)
 
 # ------------------------------------------------------------------
-# 1. พจนานุกรมคำไทย -> ท่าภาษามือ + ตารางแมปสะกดนิ้วมือ (ไทย/อังกฤษ)
+# 1. พจนานุกรมคำไทย -> ท่าภาษามือ (รวมครบทุกชุดจากภาพและวิดีโออ้างอิง)
 # ------------------------------------------------------------------
 SIGN_LEXICON = {
+    # ประโยคฉุกเฉิน (จากคลิป @edeafthailand)
+    "อันตราย": ("DANGER", "อันตราย", "MODIFIER", "SHOCK"),
+    "วิ่งหนี": ("RUN_AWAY", "วิ่งหนี", "ACTION", "SHOCK"),
+    "เตือน": ("WARN", "เตือน", "ACTION", "EMPHASIS"),
+    "ระวังตัว": ("BE_CAREFUL", "ระวังตัว", "ACTION", "EMPHASIS"),
+    "ระวัง": ("BE_CAREFUL", "ระวัง", "ACTION", "EMPHASIS"),
+    "ปลอดภัย": ("SAFE", "ปลอดภัยแล้ว", "MODIFIER", "HAPPY"),
+    "ตามฉันมา": ("FOLLOW_ME", "ตามฉันมา", "ACTION", "EMPHASIS"),
+
+    # คำศัพท์วัยเรียน & ชีวิตประจำวัน (จากคลิป @edeafthailand และชุดที่ 2)
+    "เปิดเทอม": ("NEW_TERM", "เปิดเทอม", "CONTEXT", "HAPPY"),
+    "มหาวิทยาลัย": ("UNIVERSITY", "มหาวิทยาลัย", "OBJECT", "FOCUS"),
+    "รับน้อง": ("FRESHMAN", "รับน้อง", "ACTION", "HAPPY"),
+    "พร้อม": ("READY", "พร้อม", "MODIFIER", "HAPPY"),
+    "เกี่ยวกับ": ("ABOUT", "เกี่ยวกับ", "CONTEXT", "FOCUS"),
+    "มีอะไร": ("QUESTION", "มีอะไร?", "QUESTION", "QUESTION"),
+    "ทำอะไร": ("QUESTION", "ทำอะไร?", "ACTION", "QUESTION"),
+    "กินแล้ว": ("ATE", "กินแล้ว", "ACTION", "HAPPY"),
+    "ยังเลย": ("NOT_YET", "ยังเลย", "MODIFIER", "NEUTRAL"),
+    "อิ่ม": ("FULL", "อิ่มแล้ว", "MODIFIER", "HAPPY"),
+    "ไม่ว่าง": ("BUSY", "ไม่ว่าง/ยุ่ง", "MODIFIER", "FOCUS"),
+    "ยุ่ง": ("BUSY", "ยุ่ง/ไม่ว่าง", "MODIFIER", "FOCUS"),
+    "คุยกัน": ("TALK", "คุยกัน", "ACTION", "HAPPY"),
+    "บาย": ("HELLO", "บาย", "ACTION", "HAPPY"),
+
+    # ทักทาย & มารยาท & ความรู้สึก
     "พบกันใหม่": ("SEE_AGAIN", "พบกันใหม่", "ACTION", "HAPPY"),
     "ฉันรักเธอ": ("LOVE", "ฉันรักเธอ", "ACTION", "HAPPY"),
     "ฉันชื่อ": ("NAME", "ฉันชื่อ...", "SUBJECT", "HAPPY"),
@@ -52,12 +79,16 @@ SIGN_LEXICON = {
     "ช่วย": ("HELP", "ช่วยเหลือ", "ACTION", "EMPHASIS"),
     "รบกวน": ("HELP", "ขอความช่วยเหลือ", "ACTION", "FOCUS"),
     "ชื่อ": ("NAME", "ชื่อ", "OBJECT", "FOCUS"),
+
+    # คำศัพท์ทำฟัน / สื่อสารด่วน
     "เจ็บนิดหน่อย": ("HURT_LITTLE", "เจ็บนิดหน่อย", "MODIFIER", "SAD"),
     "อยากคุย": ("WANT_TALK", "อยากคุย", "ACTION", "FOCUS"),
     "ขอบ้วน": ("RINSE", "ขอบ้วน", "ACTION", "FOCUS"),
     "หยุด": ("STOP", "หยุด", "ACTION", "EMPHASIS"),
     "โอเค": ("OK", "โอเค", "MODIFIER", "HAPPY"),
     "เจ็บ": ("HURT", "เจ็บ", "MODIFIER", "SAD"),
+
+    # คำศัพท์เพิ่มเติมจากภาพลายเส้น
     "เอกราช": ("INDEPENDENCE", "เอกราช", "OBJECT", "EMPHASIS"),
     "ข่มขี่": ("OPPRESS", "ข่มขี่", "ACTION", "DENY"),
     "สละ": ("SACRIFICE", "สละ", "ACTION", "EMPHASIS"),
@@ -68,6 +99,8 @@ SIGN_LEXICON = {
     "ให้": ("GIVE", "ให้", "ACTION", "FOCUS"),
     "ทุก": ("EVERY", "ทุก", "MODIFIER", "FOCUS"),
     "เป็น": ("BE", "เป็น", "ACTION", "FOCUS"),
+
+    # เวลา
     "เมื่อวาน": ("TIME_YESTERDAY", "เมื่อวาน", "CONTEXT", "FOCUS"),
     "พรุ่งนี้": ("TIME_TOMORROW", "พรุ่งนี้", "CONTEXT", "FOCUS"),
     "วันนี้": ("TIME_NOW", "วันนี้", "CONTEXT", "FOCUS"),
@@ -76,6 +109,8 @@ SIGN_LEXICON = {
     "พอแล้ว": ("DONE", "พอแล้ว/เสร็จ", "MODIFIER", "HAPPY"),
     "เสร็จ": ("DONE", "เสร็จแล้ว", "MODIFIER", "HAPPY"),
     "จบ": ("DONE", "จบแล้ว", "MODIFIER", "FOCUS"),
+
+    # บุคคล
     "ทุกคน": ("EVERYONE", "ทุกคน", "SUBJECT", "HAPPY"),
     "นักเรียน": ("STUDY", "นักเรียน", "SUBJECT", "FOCUS"),
     "อาจารย์": ("TEACH", "อาจารย์", "SUBJECT", "EMPHASIS"),
@@ -89,6 +124,8 @@ SIGN_LEXICON = {
     "หนู": ("ME", "หนู", "SUBJECT", "NEUTRAL"),
     "คุณ": ("YOU", "คุณ", "SUBJECT", "EMPHASIS"),
     "เธอ": ("YOU", "เธอ", "SUBJECT", "EMPHASIS"),
+
+    # การเรียน & การทำงาน
     "บทเรียน": ("STUDY", "บทเรียน", "OBJECT", "FOCUS"),
     "การบ้าน": ("STUDY", "การบ้าน", "OBJECT", "FOCUS"),
     "หนังสือ": ("BOOK", "หนังสือ", "OBJECT", "FOCUS"),
@@ -101,6 +138,8 @@ SIGN_LEXICON = {
     "พิมพ์": ("WRITE", "พิมพ์/เขียน", "ACTION", "FOCUS"),
     "เรียน": ("STUDY", "เรียน", "OBJECT", "FOCUS"),
     "สอน": ("TEACH", "สอน", "ACTION", "EMPHASIS"),
+
+    # ชีวิตประจำวัน
     "เปลี่ยน": ("CHANGE", "เปลี่ยน", "ACTION", "FOCUS"),
     "หิวข้าว": ("HUNGRY", "หิวข้าว", "ACTION", "FOCUS"),
     "หิวน้ำ": ("THIRSTY", "หิวน้ำ", "ACTION", "FOCUS"),
@@ -139,6 +178,8 @@ SIGN_LEXICON = {
     "รอ": ("STOP", "รอ", "ACTION", "FOCUS"),
     "อึ": ("POO", "อึ", "OBJECT", "FOCUS"),
     "ฉี่": ("PEE", "ฉี่", "OBJECT", "FOCUS"),
+
+    # อารมณ์ & ความคิดเห็น
     "มีความสุข": ("HAPPY", "มีความสุข", "MODIFIER", "HAPPY"),
     "เป็นห่วง": ("WORRY", "เป็นห่วง", "MODIFIER", "SAD"),
     "คิดถึง": ("MISS", "คิดถึง", "ACTION", "SAD"),
@@ -155,6 +196,8 @@ SIGN_LEXICON = {
     "ดี": ("GOOD", "ดี", "MODIFIER", "HAPPY"),
     "เศร้า": ("SAD", "เศร้า", "MODIFIER", "SAD"),
     "กลัว": ("AFRAID", "กลัว", "MODIFIER", "SAD"),
+
+    # ใช่ / ไม่ใช่ / คำถาม
     "เมื่อไหร่": ("WHEN", "เมื่อไหร่?", "MODIFIER", "QUESTION"),
     "อย่างไร": ("HOW", "อย่างไร?", "MODIFIER", "QUESTION"),
     "ที่ไหน": ("WHERE", "ที่ไหน?", "MODIFIER", "QUESTION"),
@@ -169,6 +212,8 @@ SIGN_LEXICON = {
     "ได้": ("YES", "ได้/โอเค", "MODIFIER", "HAPPY"),
     "ห้าม": ("NO", "ห้าม/ไม่", "MODIFIER", "DENY"),
     "ไม่": ("NO", "ไม่", "MODIFIER", "DENY"),
+
+    # ตัวเลข
     "หนึ่ง": ("NUM_1", "เลข 1", "OBJECT", "FOCUS"), "1": ("NUM_1", "เลข 1", "OBJECT", "FOCUS"),
     "สอง": ("NUM_2", "เลข 2", "OBJECT", "FOCUS"), "2": ("NUM_2", "เลข 2", "OBJECT", "FOCUS"),
     "สาม": ("NUM_3", "เลข 3", "OBJECT", "FOCUS"), "3": ("NUM_3", "เลข 3", "OBJECT", "FOCUS"),
@@ -176,7 +221,7 @@ SIGN_LEXICON = {
     "ห้า": ("NUM_5", "เลข 5", "OBJECT", "FOCUS"), "5": ("NUM_5", "เลข 5", "OBJECT", "FOCUS"),
 }
 
-# แมปตัวอักษรไทย -> ท่าสะกดนิ้วมือ (อ้างอิงจากภาพที่ 1-2: แบบสะกดนิ้วมือไทย)
+# แมปตัวอักษรไทย -> ท่าสะกดนิ้วมือ (อ้างอิงจากแบบสะกดนิ้วมือไทย)
 THAI_CHAR_MAP = {
     "ก": "ASL_K", "ข": "ASL_K", "ค": "ASL_K", "ฆ": "ASL_K",
     "ด": "ASL_D", "ต": "ASL_T", "ถ": "ASL_T", "ท": "ASL_H", "ธ": "ASL_H",
@@ -192,14 +237,13 @@ STOP_WORDS_SIGN = {"ที่","ซึ่ง","และ","หรือ","แต
 
 def detect_emotion(s: str) -> str:
     if any(w in s for w in ["?", "ไหม", "อะไร", "ทำไม", "ยังไง", "อย่างไร", "ที่ไหน", "เมื่อไหร่", "เท่าไร", "ใคร"]): return "QUESTION"
-    if any(w in s for w in ["!", "ตกใจ", "ช็อก"]): return "SHOCK"
+    if any(w in s for w in ["!", "ตกใจ", "ช็อก", "อันตราย", "วิ่งหนี"]): return "SHOCK"
     if any(w in s for w in ["เสียใจ", "ขอโทษ", "ไม่สบาย", "เศร้า", "เจ็บ", "กลัว"]): return "SAD"
     if any(w in s for w in ["ไม่", "ห้าม", "ข่มขี่"]): return "DENY"
-    if any(w in s for w in ["สวัสดี", "ขอบคุณ", "ดีใจ", "รัก", "ชอบ", "โชคดี", "น่ารัก", "สวย", "เก่ง", "ยินดี", "ฉลาด", "โอเค"]): return "HAPPY"
+    if any(w in s for w in ["สวัสดี", "ขอบคุณ", "ดีใจ", "รัก", "ชอบ", "โชคดี", "น่ารัก", "สวย", "เก่ง", "ยินดี", "ฉลาด", "โอเค", "ปลอดภัย", "อิ่ม", "กินแล้ว", "เปิดเทอม", "รับน้อง", "พร้อม"]): return "HAPPY"
     return "FOCUS"
 
 def spell_word_steps(word: str):
-    """หั่นคำที่ไม่มีในพจนานุกรมเป็นตัวอักษรทีละตัว เพื่อสะกดนิ้วมือตามภาพอ้างอิง"""
     steps = []
     clean = re.sub(r'[^ก-ฮa-zA-Zา-ูเโ]', '', word)
     for ch in clean[:8]:
@@ -258,7 +302,7 @@ def build_sign_sequence(segments):
         steps = steps[:14]
         chain = " ➔ ".join(s[1] for s in steps[:6]) + (" ..." if len(steps) > 6 else "")
         for g, gl, ge in steps:
-            dur = 1.25 if gl.startswith("สะกด") else 2.1
+            dur = 1.25 if gl.startswith("สะกด") else 2.15
             seq.append({
                 "timestamp": ts,
                 "sentence": txt,
@@ -371,7 +415,7 @@ def summarize_content(text, n=4):
     return top or [text], kws
 
 # ------------------------------------------------------------------
-# 3. โมเดลล่ามภาษามือ 3D (พื้นหลังสีกรมท่า + สะกดนิ้วมือ A-Z & ก-ฮ)
+# 3. โมเดลล่ามภาษามือ 3D (Ease-Out + Non-Manual Markers + Fingerspelling)
 # ------------------------------------------------------------------
 def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
     seq_json = json.dumps(sign_sequence, ensure_ascii=False)
@@ -386,7 +430,7 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
     #st{{font-size:13.5px;font-weight:600;color:#FFF;margin:2px 0 0;}}
     #at{{font-size:11.5px;color:#FDE047;margin:2px 0 0;font-weight:600;}}
     </style><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script></head><body>
-    <div id="c"><div id="b">🤟 ล่ามภาษามือสากล 3D (IS + Fingerspelling)</div>
+    <div id="c"><div id="b">🤟 ล่ามภาษามือสากล 3D (IS + Natural Motion)</div>
     <div id="ctr"><button class="btn" onclick="tp()" id="pb">⏸️ พัก</button><button class="btn" onclick="rp()">🔄 ซ้ำ</button><button class="btn" onclick="rc()">🎥 ตรง</button></div>
     <div id="sub"><div id="gp">โครงสร้างภาษามือ</div><p id="st">กำลังโหลด...</p><p id="at">ลากเมาส์หมุนดูองศามือได้</p></div></div>
     <script>
@@ -480,14 +524,13 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
     }}
     const rArm=makeArm(false), lArm=makeArm(true);
 
-    // ฟังก์ชันช่วยสร้างท่าสะกดนิ้วมือ A-Z (ยกมือขวาเด่นระดับอก)
     const fs = (rF, rSp, rT, rW=[0,0,0]) => ({{
         rS:[-0.96,0.0,0.40], rE:[-1.58,0,0], rW, rF, rSp, rT,
         lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.03,0,0]
     }});
 
     const P={{
-        // ท่าสะกดนิ้วมือสากล ASL A-Z (อ้างอิงจากภาพที่ 3 และ 4)
+        // ท่าสะกดนิ้วมือ A-Z
         ASL_A: fs([1.45,1.45,1.45,1.45], 0.0,  [0.15,0.75]),
         ASL_B: fs([0,0,0,0],             0.0,  [0.85,0.20]),
         ASL_C: fs([0.65,0.65,0.65,0.65], 0.02, [0.45,0.65]),
@@ -514,6 +557,24 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
         ASL_X: fs([0.85,1.45,1.45,1.45], 0.0,  [0.85,0.20]),
         ASL_Y: fs([1.45,1.45,1.45,0],    0.0,  [0.0,0.95]),
         ASL_Z: fs([0,1.45,1.45,1.45],    0.0,  [0.85,0.20], [0,0,0.35]),
+
+        // ท่าจากวิดีโออ้างอิง (@edeafthailand และชุดที่ 2)
+        DANGER:     {{rS:[-0.95,0.0,0.34], rE:[-1.72,0,0], rW:[0,0,-0.25], rF:[1.45,1.45,1.45,1.45], rSp:0, rT:[0.8,0.2], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[0.04,0.06,0]}},
+        RUN_AWAY:   {{rS:[-0.78,0.0,0.32], rE:[-1.48,0,0], rW:[0.2,0,0], rF:[0,1.45,1.45,1.45], rSp:0, rT:[0.85,0.2], lS:[-0.68,0.0,-0.32], lE:[-1.42,0,0], lW:[0.35,0,0], lF:[0,0,0,0], lSp:0, lT:[0.2,0.5], h:[0.06,0.04,0]}},
+        WARN:       {{rS:[-1.08,0.0,0.38], rE:[-1.78,0,0], rW:[0,0,0], rF:[0,0,1.45,1.45], rSp:0.10, rT:[0.85,0.2], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[0.04,0,0]}},
+        BE_CAREFUL: {{rS:[-0.95,0.0,0.38], rE:[-1.65,0,0], rW:[0,0,0], rF:[0,0,1.45,1.45], rSp:0.08, rT:[0.85,0.2], lS:[-0.78,0.0,-0.38], lE:[-1.50,0,0], lW:[0,0,0], lF:[0,0,1.45,1.45], lSp:0.08, lT:[0.85,0.2], h:[0.04,0,0]}},
+        SAFE:       {{rS:[-0.82,0.0,0.24], rE:[-1.78,0,0], rW:[0,0,0], rF:[0,0,0,0], rSp:0, rT:[0.15,0.45], lS:[-0.72,0.0,-0.24], lE:[-1.68,0,0], lW:[0,0,0], lF:[0,0,0,0], lSp:0, lT:[0.15,0.45], h:[0.06,0,-0.04]}},
+        FOLLOW_ME:  {{rS:[-0.86,0.0,0.38], rE:[-1.45,0,0], rW:[0,0,0], rF:[0,1.45,1.45,1.45], rSp:0, rT:[0.85,0.2], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[0.03,0.08,0]}},
+        NEW_TERM:   {{rS:[-0.90,0.0,0.48], rE:[-1.50,0,0], rW:[0,0,0], rF:[0,0,0,0], rSp:0.05, rT:[0.15,0.5], lS:[-0.90,0.0,-0.48], lE:[-1.50,0,0], lW:[0,0,0], lF:[0,0,0,0], lSp:0.05, lT:[0.15,0.5], h:[0.02,0,0]}},
+        UNIVERSITY: {{rS:[-0.88,0.0,0.36], rE:[-1.55,0,0], rW:[0,0,0], rF:[0,1.45,1.45,1.45], rSp:0, rT:[0.0,0.9], lS:[-0.82,0.0,-0.36], lE:[-1.50,0,0], lW:[0,0,0], lF:[0,1.45,1.45,1.45], lSp:0, lT:[0.0,0.9], h:[0.02,0,0]}},
+        FRESHMAN:   {{rS:[-0.78,0.0,0.36], rE:[-1.45,0,0], rW:[0.2,0,0], rF:[1.4,1.4,1.4,1.4], rSp:0, rT:[0.6,0.3], lS:[-0.78,0.0,-0.36], lE:[-1.45,0,0], lW:[0.2,0,0], lF:[1.4,1.4,1.4,1.4], lSp:0, lT:[0.6,0.3], h:[0.04,0,-0.04]}},
+        READY:      {{rS:[-0.86,0.0,0.42], rE:[-1.50,0,0], rW:[0,0,0], rF:[0,0,0,0], rSp:0.08, rT:[0.15,0.6], lS:[-0.86,0.0,-0.42], lE:[-1.50,0,0], lW:[0,0,0], lF:[0,0,0,0], lSp:0.08, lT:[0.15,0.6], h:[0.03,0,0]}},
+        ABOUT:      {{rS:[-0.85,0.0,0.34], rE:[-1.52,0,0], rW:[0,0.2,0], rF:[0,1.4,1.4,1.4], rSp:0, rT:[0.85,0.2], lS:[-0.78,0.0,-0.34], lE:[-1.48,0,0], lW:[0,0,0], lF:[0,1.4,1.4,1.4], lSp:0, lT:[0.85,0.2], h:[0.03,0,0]}},
+        ATE:        {{rS:[-0.92,0.0,0.38], rE:[-1.68,0,0], rW:[0,0,-0.3], rF:[0.2,1.4,1.4,1.4], rSp:0, rT:[0.0,0.9], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[-0.04,0.06,0.05]}},
+        NOT_YET:    {{rS:[-0.86,0.0,0.42], rE:[-1.55,0,0], rW:[0.15,0,0.2], rF:[1.4,1.4,1.4,0], rSp:0, rT:[0.0,0.9], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[0.04,-0.08,-0.06]}},
+        FULL:       {{rS:[-0.95,0.0,0.28], rE:[-1.78,0,0], rW:[0.45,0,0], rF:[0,0,0,0], rSp:0, rT:[0.2,0.45], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[-0.05,0,0.06]}},
+        BUSY:       {{rS:[-0.88,0.0,0.34], rE:[-1.60,0,0], rW:[0,0,0], rF:[0,0,0,0], rSp:0.02, rT:[0.15,0.5], lS:[-0.65,0.0,-0.32], lE:[-1.42,0,0], lW:[0.4,0,0], lF:[0,0,0,0], lSp:0, lT:[0.2,0.5], h:[0.03,0.05,-0.04]}},
+        TALK:       {{rS:[-0.92,0.0,0.40], rE:[-1.65,0,0], rW:[0,0,0], rF:[0.3,0.3,0.3,0.3], rSp:0.05, rT:[0.4,0.5], lS:[-0.75,0.0,-0.35], lE:[-1.45,0,0], lW:[0,0,0], lF:[0,0,0,0], lSp:0, lT:[0.2,0.5], h:[0.02,-0.04,0.04]}},
 
         // ท่าคำศัพท์ทั่วไป
         IDLE:          {{rS:[-0.25,0.0,0.34], rE:[-1.30,0,0],        rW:[0,0,0],         rF:[0.18,0.22,0.25,0.28], rSp:0.03, rT:[0.2,0.55],  lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.18,0.22,0.25,0.28], lSp:0.03, lT:[0.2,0.55],  h:[0,0,0]}},
@@ -544,6 +605,8 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
         NUM_3:         fs([0,0,1.45,1.45], 0.20, [-0.1,0.85]),
         NUM_4:         fs([0,0,0,0], 0.16, [0.95,0.15]),
         NUM_5:         fs([0,0,0,0], 0.20, [-0.1,0.85]),
+        QUESTION:      {{rS:[-0.78,0.0,0.36], rE:[-1.25,0,0],        rW:[-0.15,0,0],     rF:[0.15,0.15,0.15,0.15], rSp:0.10, rT:[0.1,0.65],  lS:[-0.78,0.0,-0.36], lE:[-1.25,0,0], lW:[-0.15,0,0], lF:[0.15,0.15,0.15,0.15], lSp:0.10, lT:[0.1,0.65],  h:[0.05,0,0.06]}},
+        WHEN:          {{rS:[-0.92,0.0,0.36], rE:[-1.55,0,0],        rW:[0,0,0],         rF:[0,1.45,1.45,1.45],    rSp:0.0,  rT:[0.85,0.2],  lS:[-0.85,0.0,-0.36], lE:[-1.55,0,0], lW:[0,0,0],     lF:[0,1.45,1.45,1.45],    lSp:0.0,  lT:[0.85,0.2],  h:[0.04,0,0]}},
         EXPLAIN:       {{rS:[-0.78,0.0,0.40], rE:[-1.42,0,0],        rW:[0,0,0],         rF:[0,0,0,0],             rSp:0.08, rT:[0.15,0.6],  lS:[-0.68,0.0,-0.40], lE:[-1.38,0,0], lW:[0,0,0],     lF:[0.1,0.1,0.1,0.1],     lSp:0.06, lT:[0.2,0.55],  h:[0.03,0.04,0]}}
     }};
 
@@ -574,31 +637,78 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
 
     function anim(now){{
         requestAnimationFrame(anim);
-        const dt=(now-lt)/1000; lt=now;
-        let pose=P.IDLE;
-        let it=null;
+        const dt = Math.min(0.05, (now - lt) / 1000);
+        lt = now;
+        let pose = P.IDLE;
+        let it = null;
+
         if(seq && seq.length){{
-            it=seq[idx]; pose=P[it.gesture]||P.EXPLAIN;
-            document.getElementById('gp').innerText='ลำดับท่า: '+it.gloss_chain;
-            document.getElementById('st').innerText=it.sentence;
-            document.getElementById('at').innerText='['+it.timestamp+'] '+it.active_gloss+' ('+(idx+1)+'/'+seq.length+')';
-            if(!paused){{se+=dt*spd;if(se>=it.duration){{se=0;idx=(idx+1)%seq.length;}}}}
+            it = seq[idx];
+            pose = P[it.gesture] || P.EXPLAIN;
+            document.getElementById('gp').innerText = 'ลำดับท่า: ' + it.gloss_chain;
+            document.getElementById('st').innerText = it.sentence;
+            document.getElementById('at').innerText = '[' + it.timestamp + '] ' + it.active_gloss + ' (' + (idx + 1) + '/' + seq.length + ')';
+            if(!paused){{
+                se += dt * spd;
+                if(se >= it.duration){{ se = 0; idx = (idx + 1) % seq.length; }}
+            }}
         }}
-        if(!paused) clk+=dt*2.4*spd;
-        const t=Math.min(1,dt*6.0);
-        const rS=lArr([rArm.shd.rotation.x,rArm.shd.rotation.y,rArm.shd.rotation.z],pose.rS,t);
-        const rE=lArr([rArm.elb.rotation.x,rArm.elb.rotation.y,rArm.elb.rotation.z],pose.rE,t);
-        const rW=lArr([rArm.wr.rotation.x,rArm.wr.rotation.y,rArm.wr.rotation.z],pose.rW,t);
-        const lS=lArr([lArm.shd.rotation.x,lArm.shd.rotation.y,lArm.shd.rotation.z],pose.lS,t);
-        const lE=lArr([lArm.elb.rotation.x,lArm.elb.rotation.y,lArm.elb.rotation.z],pose.lE,t);
-        const lW=lArr([lArm.wr.rotation.x,lArm.wr.rotation.y,lArm.wr.rotation.z],pose.lW,t);
-        if(it && it.gesture === "HELLO"){{ rW[2]+=Math.sin(clk*1.4)*0.08; }}
-        else {{ const b=Math.sin(clk*0.6)*0.01; rS[0]+=b; lS[0]+=b; }}
-        apply(rArm,rS,rE,rW,lArr(rArm.fgs.map(f=>f.b.rotation.x/0.85),pose.rF,t),pose.rSp,pose.rT);
-        apply(lArm,lS,lE,lW,lArr(lArm.fgs.map(f=>f.b.rotation.x/0.85),pose.lF,t),pose.lSp,pose.lT);
-        hd.rotation.x=lerp(hd.rotation.x,pose.h[0],t); hd.rotation.y=lerp(hd.rotation.y,pose.h[1],t); hd.rotation.z=lerp(hd.rotation.z,pose.h[2],t);
-        mth.scale.y=lerp(mth.scale.y,0.44+(paused?0:Math.abs(Math.sin(clk*2.0))*0.18),t);
-        av.rotation.y=ry; av.rotation.x=rx; ren.render(scene,cam);
+
+        if(!paused) clk += dt * spd;
+
+        // ความนุ่มนวลแบบ Ease-Out: แยกความเร็วข้อต่อให้ไม่แข็งและไม่อ่อนไป
+        const armT = Math.min(1, dt * 8.2);
+        const fingerT = Math.min(1, dt * 11.0);
+        const headT = Math.min(1, dt * 4.8);
+
+        const breath = Math.sin(clk * 1.55) * 0.014;
+        const swayY = Math.sin(clk * 0.9) * 0.025;
+
+        let extraRW = 0, extraRE = 0;
+        if(it){{
+            if(it.gesture === "HELLO" || it.gesture === "TALK"){{ extraRW = Math.sin(clk * 5.2) * 0.10; }}
+            else if(it.gesture === "BUSY"){{ extraRW = Math.sin(clk * 4.8) * 0.08; }}
+            else if(it.gesture === "ATE" || it.gesture === "NOT_YET"){{ extraRE = Math.sin(clk * 3.8) * 0.06; }}
+            else if(it.gesture === "FULL"){{ extraRW = Math.sin(clk * 3.2) * 0.05; }}
+        }}
+
+        const rS = lArr([rArm.shd.rotation.x, rArm.shd.rotation.y, rArm.shd.rotation.z], [pose.rS[0] + breath, pose.rS[1], pose.rS[2]], armT);
+        const rE = lArr([rArm.elb.rotation.x, rArm.elb.rotation.y, rArm.elb.rotation.z], [pose.rE[0] + extraRE, pose.rE[1], pose.rE[2]], armT);
+        const rW = lArr([rArm.wr.rotation.x,  rArm.wr.rotation.y,  rArm.wr.rotation.z],  [pose.rW[0], pose.rW[1], pose.rW[2] + extraRW], armT);
+
+        const lS = lArr([lArm.shd.rotation.x, lArm.shd.rotation.y, lArm.shd.rotation.z], [pose.lS[0] + breath * 0.8, pose.lS[1], pose.lS[2]], armT);
+        const lE = lArr([lArm.elb.rotation.x, lArm.elb.rotation.y, lArm.elb.rotation.z], [pose.lE[0], lArm.elb.rotation.y, lArm.elb.rotation.z], armT);
+        const lW = lArr([lArm.wr.rotation.x,  lArm.wr.rotation.y,  lArm.wr.rotation.z],  [pose.lW[0], pose.lW[1], pose.lW[2]], armT);
+
+        apply(rArm, rS, rE, rW, lArr(rArm.fgs.map(f => f.b.rotation.x / 0.85), pose.rF, fingerT), pose.rSp, pose.rT);
+        apply(lArm, lS, lE, lW, lArr(lArm.fgs.map(f => f.b.rotation.x / 0.85), pose.lF, fingerT), pose.lSp, pose.lT);
+
+        // Non-Manual Markers: คิ้วและศีรษะขยับรับอารมณ์
+        let browY = 0.112, browRot = 0;
+        if(it){{
+            if(it.emotion === "QUESTION"){{ browY = 0.128; browRot = -0.14; }}
+            else if(it.emotion === "SHOCK"){{ browY = 0.138; browRot = 0.08; }}
+            else if(it.emotion === "SAD"){{ browY = 0.106; browRot = 0.18; }}
+            else if(it.emotion === "HAPPY"){{ browY = 0.120; browRot = -0.05; }}
+        }}
+        lBr.position.y = lerp(lBr.position.y, browY, headT);
+        rBr.position.y = lerp(rBr.position.y, browY, headT);
+        lBr.rotation.z = lerp(lBr.rotation.z, browRot, headT);
+        rBr.rotation.z = lerp(rBr.rotation.z, -browRot, headT);
+
+        const tiltX = (it && it.emotion === "QUESTION") ? 0.06 : (it && it.emotion === "HAPPY" ? -0.03 : 0);
+        const tiltZ = (it && it.emotion === "QUESTION") ? 0.07 : 0;
+        torso.position.y = 0.92 + breath * 0.35;
+        torso.rotation.y = lerp(torso.rotation.y, swayY * 0.6, headT);
+        hd.position.y = 1.94 + breath * 0.45;
+        hd.rotation.x = lerp(hd.rotation.x, pose.h[0] + tiltX + breath * 0.5, headT);
+        hd.rotation.y = lerp(hd.rotation.y, pose.h[1] + swayY, headT);
+        hd.rotation.z = lerp(hd.rotation.z, pose.h[2] + tiltZ + (swayY * 0.5), headT);
+
+        mth.scale.y = lerp(mth.scale.y, 0.44 + (paused ? 0 : Math.abs(Math.sin(clk * 4.5)) * 0.16), headT);
+        av.rotation.y = ry + swayY * 0.35;
+        av.rotation.x = rx;
+        ren.render(scene, cam);
     }}
     anim(performance.now());
     </script></body></html>"""
@@ -607,15 +717,15 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
 # ------------------------------------------------------------------
 # 4. หน้าเว็บหลัก (UI)
 # ------------------------------------------------------------------
-st.markdown('<div class="topbar"><h1>🤟 ED-PULSE — ล่ามภาษามือสากล 3D (International Sign)</h1><p>แปลเสียงพูด วิดีโอ YouTube หรือข้อความภาษาไทย เป็นท่าภาษามือพร้อมระบบสะกดนิ้วมือ (ไทย/อังกฤษ) อัตโนมัติ</p></div>', unsafe_allow_html=True)
+st.markdown('<div class="topbar"><h1>🤟 ED-PULSE — ล่ามภาษามือสากล 3D (International Sign)</h1><p>แปลเสียงพูด วิดีโอ YouTube หรือข้อความภาษาไทย เป็นท่าภาษามือที่เป็นธรรมชาติพร้อมระบบสะกดนิ้วมือ (ไทย/อังกฤษ)</p></div>', unsafe_allow_html=True)
 
 if "segments" not in st.session_state:
     st.session_state.segments = [
-        ("00:00 - 00:05", "สวัสดี LOVE"),
-        ("00:05 - 00:10", "EDPULSE ขอบคุณครับ")
+        ("00:00 - 00:05", "เปิดเทอม เมื่อไหร่ กินแล้ว อิ่ม"),
+        ("00:05 - 00:10", "ปลอดภัยแล้ว อันตราย ระวังตัว")
     ]
 if "status_msg" not in st.session_state:
-    st.session_state.status_msg = "พร้อมใช้งาน — เพิ่มระบบสะกดนิ้วมือจริง A-Z และพยัญชนะไทยตามภาพอ้างอิงแล้วครับ"
+    st.session_state.status_msg = "พร้อมใช้งาน — อัปเดตท่าเคลื่อนไหวแบบธรรมชาติและคลังคำศัพท์ครบทุกชุดแล้วครับ"
 
 col_l, col_r = st.columns([1.05, 1.15], gap="medium")
 with col_l:
@@ -623,7 +733,7 @@ with col_l:
     t1, t2, t3, t4 = st.tabs(["✍️ พิมพ์ข้อความ", "📁 อัปโหลดไฟล์", "▶️ YouTube", "🎙️ อัดเสียงสด"])
 
     with t1:
-        ut = st.text_area("พิมพ์ประโยคภาษาไทย หรือคำภาษาอังกฤษ (ระบบจะสะกดนิ้วมือให้อัตโนมัติถ้าไม่มีในพจนานุกรม)", "สวัสดี LOVE สมชาย", height=100)
+        ut = st.text_area("พิมพ์ประโยคภาษาไทย หรือคำภาษาอังกฤษ", "เปิดเทอม เมื่อไหร่ กินแล้ว อิ่ม ปลอดภัยแล้ว", height=100)
         if st.button("🤟 แปลเป็นภาษามือสากล", use_container_width=True):
             lines = [s.strip() for s in sent_tokenize(ut) if s.strip()] or [ut.strip()]
             segs, ct = [], 0.0
@@ -717,5 +827,5 @@ with col_r:
     st.markdown('<div class="panel-card"><div class="panel-title">🤟 3. ล่ามภาษามือสากล 3D (International Sign)</div>', unsafe_allow_html=True)
     spd = st.slider("ความเร็วท่าภาษามือ", 0.4, 1.2, 0.75, 0.05)
     render_3d_avatar(build_sign_sequence(st.session_state.segments), speed_multiplier=spd)
-    st.caption("💡 ลองพิมพ์คำว่า `LOVE` หรือชื่อเฉพาะภาษาไทย/อังกฤษ เพื่อให้ระบบสะกดนิ้วมือทีละตัวให้ดูได้ครับ")
+    st.caption("💡 ลากเมาส์หมุนดูองศามือได้รอบด้าน หรือกด '⏸️ พัก' เพื่อหยุดดูรูปนิ้วแต่ละท่า")
     st.markdown('</div>', unsafe_allow_html=True)
