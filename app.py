@@ -1,19 +1,13 @@
 import streamlit as st
 import streamlit.components.v1 as components
-import json
-import re
-import os
-import math
-import subprocess
-import tempfile
-import urllib.request
+import json, re, os, shutil, subprocess, tempfile, uuid
 from collections import Counter
 from pythainlp.tokenize import word_tokenize, sent_tokenize
 from pythainlp.tag import pos_tag
 
 st.set_page_config(
-    page_title="ED-PULSE | ล่ามภาษามือไทย (TSL) เต็มความยาวคลิป",
-    page_icon="💜",
+    page_title="ED-PULSE | ล่ามภาษามือสากล 3D",
+    page_icon="🤟",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
@@ -22,1237 +16,706 @@ st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap');
 html, body, [class*="css"] { font-family: 'Prompt', sans-serif; }
-.stApp { background: linear-gradient(135deg, #F6F0FF 0%, #EDE2FF 50%, #F9F5FF 100%); color: #2D1B4E; }
-.hero-header {
-    background: linear-gradient(120deg, #5B21B6, #7C3AED, #9333EA);
-    padding: 1.3rem 1.8rem; border-radius: 20px; color: white;
-    box-shadow: 0 10px 25px rgba(91, 33, 182, 0.25); margin-bottom: 1.2rem;
-}
-.hero-header h1 { margin: 0; font-size: 1.8rem; font-weight: 700; }
-.hero-header p { margin: 0.3rem 0 0 0; font-size: 0.95rem; opacity: 0.95; }
-.glass-card {
-    background: rgba(255, 255, 255, 0.94); border: 1px solid #E9D5FF;
-    border-radius: 18px; padding: 1.15rem; box-shadow: 0 6px 20px rgba(168, 85, 247, 0.08);
-    margin-bottom: 1rem;
-}
-.summary-box {
-    background: #FAF5FF; border-left: 5px solid #7C3AED;
-    border-radius: 12px; padding: 0.9rem 1.1rem; margin-top: 0.4rem; line-height: 1.65;
-}
-.subtitle-scroll {
-    max-height: 240px; overflow-y: auto; background: #070510; color: #F3E8FF;
-    padding: 0.9rem 1.1rem; border-radius: 12px; border: 1px solid #7C3AED;
-    font-size: 0.95rem; line-height: 1.7;
-}
-.ts-badge {
-    background: #7C3AED; color: #FFFFFF; padding: 2px 8px;
-    border-radius: 6px; font-size: 0.8rem; font-weight: 600; margin-right: 6px;
-}
-.kw-chip {
-    display: inline-block; background: #EDE9FE; color: #5B21B6;
-    border: 1px solid #C4B5FD; padding: 4px 11px; border-radius: 8px;
-    font-size: 0.88rem; font-weight: 600; margin: 3px;
-}
-.stButton > button {
-    background: linear-gradient(90deg, #6D28D9, #9333EA); color: white;
-    border: none; border-radius: 12px; padding: 0.55rem 1.2rem; font-weight: 600;
-}
+.stApp { background-color: #F1F5F9; color: #0F172A; }
+.topbar { background: linear-gradient(120deg, #0F766E 0%, #0D9488 60%, #14B8A6 100%); padding: 0.95rem 1.4rem; border-radius: 14px; color: #FFF; margin-bottom: 1rem; box-shadow: 0 4px 14px rgba(15,118,110,0.18); }
+.topbar h1 { margin: 0; font-size: 1.42rem; font-weight: 700; }
+.topbar p { margin: 0.15rem 0 0 0; font-size: 0.87rem; opacity: 0.94; }
+.panel-card { background: #FFF; border: 1px solid #E2E8F0; border-radius: 14px; padding: 1rem 1.15rem; box-shadow: 0 2px 10px rgba(15,23,42,0.04); margin-bottom: 0.9rem; }
+.panel-title { font-size: 1.03rem; font-weight: 700; color: #0F766E; margin-bottom: 0.65rem; }
+.summary-item { background: #F0FDFA; border-left: 4px solid #0D9488; border-radius: 8px; padding: 0.62rem 0.9rem; margin-bottom: 0.45rem; font-size: 0.92rem; color: #134E4A; }
+.transcript-box { max-height: 220px; overflow-y: auto; background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 0.75rem 0.9rem; font-size: 0.9rem; line-height: 1.65; }
+.ts-pill { display: inline-block; background: #CCFBF1; color: #0F766E; font-weight: 600; font-size: 0.76rem; padding: 1px 7px; border-radius: 6px; margin-right: 6px; }
+.kw-tag { display: inline-block; background: #E2E8F0; color: #334155; padding: 3px 10px; border-radius: 999px; font-size: 0.82rem; font-weight: 600; margin: 3px 4px 3px 0; }
+.stButton > button { background: #0F766E; color: #FFF; border: none; border-radius: 10px; padding: 0.48rem 1.1rem; font-weight: 600; }
+.stButton > button:hover { background: #115E59; color: #FFF; }
 </style>
 """, unsafe_allow_html=True)
 
-TSL_DICTIONARY = {
-    "สวัสดี": ("TSL_HELLO", "👋 สวัสดี — ยกมือขวาข้างศีรษะ โบกฝ่ามือซ้าย-ขวา"),
-    "หวัดดี": ("TSL_HELLO", "👋 สวัสดี — ยกมือขวาข้างศีรษะ โบกฝ่ามือซ้าย-ขวา"),
-    "ยินดีต้อนรับ": ("TSL_WELCOME", "🤗 ยินดีต้อนรับ — ผายสองมือโอบเข้าหาลำตัว"),
-    "ขอบคุณ": ("TSL_THANK", "🙏 ขอบคุณ — ปลายนิ้วแตะคางแล้วผายมือออกด้านหน้า"),
-    "ขอบใจ": ("TSL_THANK", "🙏 ขอบคุณ — ปลายนิ้วแตะคางแล้วผายมือออกด้านหน้า"),
-    "ขอโทษ": ("TSL_SORRY", "😔 ขอโทษ — กำมือขวาหมุนวนที่หน้าอกซ้าย"),
-    "ขออภัย": ("TSL_SORRY", "😔 ขออภัย — กำมือขวาหมุนวนที่หน้าอกซ้าย"),
-    "รัก": ("TSL_LOVE", "🫶 รัก — ไขว้แขนทั้งสองข้างกอดประสานที่หน้าอก"),
-    "ห่วงใย": ("TSL_LOVE", "🫶 ห่วงใย — ไขว้แขนประสานที่หน้าอก"),
-    "ดีใจ": ("TSL_HAPPY", "🎉 ดีใจ — ยกสองมือระดับไหล่ โบกมือแสดงความยินดี"),
-    "มีความสุข": ("TSL_HAPPY", "🎉 มีความสุข — ยกสองมือระดับไหล่ โบกมือ"),
-    "เรียน": ("TSL_STUDY", "📖 เรียน / หนังสือ — ประกบฝ่ามือแล้วเปิดออกเหมือนหนังสือ"),
-    "ศึกษา": ("TSL_STUDY", "📖 ศึกษา — เปิดฝ่ามือคู่เหมือนอ่านหนังสือ"),
-    "บทเรียน": ("TSL_STUDY", "📖 บทเรียน — เปิดฝ่ามือคู่เหมือนอ่านหนังสือ"),
-    "ความรู้": ("TSL_KNOW", "🧠 ความรู้ — แตะหน้าผากแล้วผายมือออกด้านหน้า"),
-    "อ่าน": ("TSL_STUDY", "📖 อ่าน — เปิดฝ่ามือคู่เหมือนอ่านหนังสือ"),
-    "หนังสือ": ("TSL_STUDY", "📖 หนังสือ — เปิดฝ่ามือคู่เหมือนอ่านหนังสือ"),
-    "สอน": ("TSL_TEACH", "👩‍🏫 สอน — จีบปลายนิ้วระดับขมับยื่นส่งความรู้ไปด้านหน้า"),
-    "ครู": ("TSL_TEACH", "👩‍🏫 ครู — จีบปลายนิ้วระดับขมับยื่นส่งออกไป"),
-    "อาจารย์": ("TSL_TEACH", "👩‍🏫 อาจารย์ — จีบปลายนิ้วระดับขมับยื่นส่งออกไป"),
-    "นักเรียน": ("TSL_STUDY", "🎓 นักเรียน — เปิดหนังสือ + ผายมือไปด้านหน้า"),
-    "นักศึกษา": ("TSL_STUDY", "🎓 นักศึกษา — เปิดหนังสือ + ผายมือไปด้านหน้า"),
-    "เข้าใจ": ("TSL_UNDERSTAND", "💡 เข้าใจ — ชูนิ้วชี้แตะขมับขวาแล้วพยักหน้า"),
-    "รู้เรื่อง": ("TSL_UNDERSTAND", "💡 เข้าใจชัดเจน — ชูนิ้วชี้แตะขมับขวา"),
-    "ไม่เข้าใจ": ("TSL_CONFUSED", "🤔 ไม่เข้าใจ — ยกมือระดับขมับ งอนิ้วส่ายหน้าเล็กน้อย"),
-    "งง": ("TSL_CONFUSED", "🤔 งง / สงสัย — ยกมือระดับขมับ งอนิ้ว"),
-    "ยาก": ("TSL_CONFUSED", "🤔 ยาก — ยกมือระดับขมับ งอนิ้ว"),
-    "ถาม": ("TSL_QUESTION", "❓ คำถาม — หงายฝ่ามือทั้งสองข้างระดับอก"),
-    "อะไร": ("TSL_QUESTION", "❓ อะไร — หงายฝ่ามือทั้งสองข้างระดับอก"),
-    "ทำไม": ("TSL_QUESTION", "❓ ทำไม — หงายฝ่ามือทั้งสองข้างระดับอก"),
-    "อย่างไร": ("TSL_QUESTION", "❓ อย่างไร — หงายฝ่ามือทั้งสองข้างระดับอก"),
-    "ยังไง": ("TSL_QUESTION", "❓ ยังไง — หงายฝ่ามือทั้งสองข้างระดับอก"),
-    "ช่วย": ("TSL_HELP", "🤝 ช่วยเหลือ — มือซ้ายหงายรอง มือขวากำชูนิ้วโป้งยกขึ้น"),
-    "ร่วมมือ": ("TSL_HELP", "🤝 ร่วมมือกัน — ประคองสองมือยกขึ้นระดับอก"),
-    "สื่อสาร": ("TSL_SPEAK", "🗣️ สื่อสาร — เคลื่อนนิ้วชี้จากปากออกไปด้านหน้า"),
-    "พูด": ("TSL_SPEAK", "🗣️ พูด — เคลื่อนนิ้วชี้จากปากออกไปด้านหน้า"),
-    "ฟัง": ("TSL_LISTEN", "👂 ฟัง — ป้องมือขวาไว้ข้างใบหูขวา"),
-    "ดู": ("TSL_LOOK", "👀 ดู / มอง — ชู 2 นิ้วตัว V ชี้จากระดับตาไปด้านหน้า"),
-    "เห็น": ("TSL_LOOK", "👀 มองเห็น — ชู 2 นิ้วตัว V ชี้ไปด้านหน้า"),
-    "คิด": ("TSL_KNOW", "🧠 คิด — ชูนิ้วชี้แตะหน้าผาก"),
-    "ฉัน": ("TSL_ME", "🙋 ฉัน — นิ้วชี้แตะกลางหน้าอก"),
-    "ผม": ("TSL_ME", "🙋 ผม — นิ้วชี้แตะกลางหน้าอก"),
-    "หนู": ("TSL_ME", "🙋 หนู — นิ้วชี้แตะกลางหน้าอก"),
-    "เรา": ("TSL_ME", "🙋 เรา — นิ้วชี้แตะหน้าอก"),
-    "คุณ": ("TSL_YOU", "👉 คุณ — เหยียดแขนชี้นิ้วชี้ตรงไปด้านหน้า"),
-    "ทุกคน": ("TSL_WELCOME", "👉 ทุกคน — ผายสองมือกวาดไปด้านหน้า"),
-    "สรุป": ("TSL_SUMMARY", "📌 สรุป — กางสองมือออกแล้วรวบเข้าหากันกลางอก"),
-    "สำคัญ": ("TSL_IMPORTANT", "⭐ สำคัญ — ยกสองมือระดับอกเน้นย้ำขึ้น-ลง"),
-    "ใช่": ("TSL_YES", "👍 ใช่ — กำมือขวาผงกข้อมือลงหนักแน่นพร้อมพยักหน้า"),
-    "ถูกต้อง": ("TSL_YES", "👍 ถูกต้อง — กำมือขวาผงกยืนยัน"),
-    "ดี": ("TSL_GOOD", "👍 ดี / เยี่ยม — ชูนิ้วโป้งระดับอก"),
-    "เก่ง": ("TSL_GOOD", "👍 เก่ง / เยี่ยม — ชูนิ้วโป้งระดับอก"),
-    "ไม่": ("TSL_NO", "🙅 ไม่ / ปฏิเสธ — ชูนิ้วชี้ส่ายซ้าย-ขวาชัดเจน"),
-    "ไม่ใช่": ("TSL_NO", "🙅 ไม่ใช่ — ชูนิ้วชี้ส่ายซ้าย-ขวา"),
-    "ห้าม": ("TSL_NO", "🙅 ห้าม — ชูนิ้วชี้ส่ายปฏิเสธ"),
+# ------------------------------------------------------------------
+# 1. พจนานุกรมคำไทย -> ท่าภาษามือ + ตารางแมปสะกดนิ้วมือ (ไทย/อังกฤษ)
+# ------------------------------------------------------------------
+SIGN_LEXICON = {
+    "พบกันใหม่": ("SEE_AGAIN", "พบกันใหม่", "ACTION", "HAPPY"),
+    "ฉันรักเธอ": ("LOVE", "ฉันรักเธอ", "ACTION", "HAPPY"),
+    "ฉันชื่อ": ("NAME", "ฉันชื่อ...", "SUBJECT", "HAPPY"),
+    "ขอความช่วยเหลือ": ("HELP", "ขอความช่วยเหลือ", "ACTION", "EMPHASIS"),
+    "ช่วยด้วย": ("HELP", "ช่วยด้วย", "ACTION", "EMPHASIS"),
+    "ได้โปรด": ("PLEASE", "ได้โปรด", "MODIFIER", "SAD"),
+    "ขอบคุณ": ("THANK", "ขอบคุณ", "ACTION", "HAPPY"),
+    "ขอโทษ": ("SORRY", "ขอโทษ", "ACTION", "SAD"),
+    "สวัสดี": ("HELLO", "สวัสดี", "CONTEXT", "HAPPY"),
+    "หวัดดี": ("HELLO", "สวัสดี", "CONTEXT", "HAPPY"),
+    "โชคดี": ("GOOD_LUCK", "โชคดี", "MODIFIER", "HAPPY"),
+    "ยินดี": ("GLAD", "ยินดี", "MODIFIER", "HAPPY"),
+    "ไม่สบาย": ("SICK", "ไม่สบาย", "MODIFIER", "SAD"),
+    "ฉลาด": ("SMART", "ฉลาด", "MODIFIER", "HAPPY"),
+    "ช่วย": ("HELP", "ช่วยเหลือ", "ACTION", "EMPHASIS"),
+    "รบกวน": ("HELP", "ขอความช่วยเหลือ", "ACTION", "FOCUS"),
+    "ชื่อ": ("NAME", "ชื่อ", "OBJECT", "FOCUS"),
+    "เจ็บนิดหน่อย": ("HURT_LITTLE", "เจ็บนิดหน่อย", "MODIFIER", "SAD"),
+    "อยากคุย": ("WANT_TALK", "อยากคุย", "ACTION", "FOCUS"),
+    "ขอบ้วน": ("RINSE", "ขอบ้วน", "ACTION", "FOCUS"),
+    "หยุด": ("STOP", "หยุด", "ACTION", "EMPHASIS"),
+    "โอเค": ("OK", "โอเค", "MODIFIER", "HAPPY"),
+    "เจ็บ": ("HURT", "เจ็บ", "MODIFIER", "SAD"),
+    "เอกราช": ("INDEPENDENCE", "เอกราช", "OBJECT", "EMPHASIS"),
+    "ข่มขี่": ("OPPRESS", "ข่มขี่", "ACTION", "DENY"),
+    "สละ": ("SACRIFICE", "สละ", "ACTION", "EMPHASIS"),
+    "เลือด": ("BLOOD", "เลือด", "OBJECT", "EMPHASIS"),
+    "หยาด": ("DROP", "หยาด", "OBJECT", "FOCUS"),
+    "ชาติ": ("NATION", "ชาติ", "OBJECT", "EMPHASIS"),
+    "ใคร": ("WHO", "ใคร?", "SUBJECT", "QUESTION"),
+    "ให้": ("GIVE", "ให้", "ACTION", "FOCUS"),
+    "ทุก": ("EVERY", "ทุก", "MODIFIER", "FOCUS"),
+    "เป็น": ("BE", "เป็น", "ACTION", "FOCUS"),
+    "เมื่อวาน": ("TIME_YESTERDAY", "เมื่อวาน", "CONTEXT", "FOCUS"),
+    "พรุ่งนี้": ("TIME_TOMORROW", "พรุ่งนี้", "CONTEXT", "FOCUS"),
+    "วันนี้": ("TIME_NOW", "วันนี้", "CONTEXT", "FOCUS"),
+    "ตอนนี้": ("TIME_NOW", "ตอนนี้", "CONTEXT", "FOCUS"),
+    "เวลา": ("TIME_NOW", "เวลา", "CONTEXT", "FOCUS"),
+    "พอแล้ว": ("DONE", "พอแล้ว/เสร็จ", "MODIFIER", "HAPPY"),
+    "เสร็จ": ("DONE", "เสร็จแล้ว", "MODIFIER", "HAPPY"),
+    "จบ": ("DONE", "จบแล้ว", "MODIFIER", "FOCUS"),
+    "ทุกคน": ("EVERYONE", "ทุกคน", "SUBJECT", "HAPPY"),
+    "นักเรียน": ("STUDY", "นักเรียน", "SUBJECT", "FOCUS"),
+    "อาจารย์": ("TEACH", "อาจารย์", "SUBJECT", "EMPHASIS"),
+    "เพื่อน": ("FRIEND", "เพื่อน", "SUBJECT", "HAPPY"),
+    "ครู": ("TEACH", "ครู", "SUBJECT", "EMPHASIS"),
+    "พ่อ": ("DAD", "พ่อ", "SUBJECT", "NEUTRAL"),
+    "แม่": ("MOM", "แม่", "SUBJECT", "NEUTRAL"),
+    "ฉัน": ("ME", "ฉัน", "SUBJECT", "NEUTRAL"),
+    "ผม": ("ME", "ผม", "SUBJECT", "NEUTRAL"),
+    "เรา": ("ME", "พวกเรา", "SUBJECT", "NEUTRAL"),
+    "หนู": ("ME", "หนู", "SUBJECT", "NEUTRAL"),
+    "คุณ": ("YOU", "คุณ", "SUBJECT", "EMPHASIS"),
+    "เธอ": ("YOU", "เธอ", "SUBJECT", "EMPHASIS"),
+    "บทเรียน": ("STUDY", "บทเรียน", "OBJECT", "FOCUS"),
+    "การบ้าน": ("STUDY", "การบ้าน", "OBJECT", "FOCUS"),
+    "หนังสือ": ("BOOK", "หนังสือ", "OBJECT", "FOCUS"),
+    "อธิบาย": ("EXPLAIN", "อธิบาย", "ACTION", "EMPHASIS"),
+    "เข้าใจ": ("UNDERSTAND", "เข้าใจ", "MODIFIER", "HAPPY"),
+    "สำคัญ": ("IMPORTANT", "สำคัญ", "MODIFIER", "EMPHASIS"),
+    "สรุป": ("SUMMARY", "สรุป", "MODIFIER", "EMPHASIS"),
+    "อ่าน": ("BOOK", "อ่าน", "ACTION", "FOCUS"),
+    "เขียน": ("WRITE", "เขียน", "ACTION", "FOCUS"),
+    "พิมพ์": ("WRITE", "พิมพ์/เขียน", "ACTION", "FOCUS"),
+    "เรียน": ("STUDY", "เรียน", "OBJECT", "FOCUS"),
+    "สอน": ("TEACH", "สอน", "ACTION", "EMPHASIS"),
+    "เปลี่ยน": ("CHANGE", "เปลี่ยน", "ACTION", "FOCUS"),
+    "หิวข้าว": ("HUNGRY", "หิวข้าว", "ACTION", "FOCUS"),
+    "หิวน้ำ": ("THIRSTY", "หิวน้ำ", "ACTION", "FOCUS"),
+    "อาบน้ำ": ("BATH", "อาบน้ำ", "ACTION", "FOCUS"),
+    "ห้องน้ำ": ("TOILET", "ห้องน้ำ", "OBJECT", "FOCUS"),
+    "อุ้มขึ้น": ("UP", "อุ้มขึ้น/ขึ้น", "ACTION", "FOCUS"),
+    "วางลง": ("DOWN", "วางลง/ลง", "ACTION", "FOCUS"),
+    "เอาอีก": ("MORE", "เอาอีก", "MODIFIER", "FOCUS"),
+    "ขออีก": ("MORE", "ขออีก", "MODIFIER", "FOCUS"),
+    "อีก": ("MORE", "อีก", "MODIFIER", "FOCUS"),
+    "ต้องการ": ("WANT", "ต้องการ", "ACTION", "FOCUS"),
+    "ได้ยิน": ("LISTEN", "ได้ยิน/ฟัง", "ACTION", "FOCUS"),
+    "หิว": ("HUNGRY", "หิว", "ACTION", "FOCUS"),
+    "กิน": ("EAT", "กิน", "ACTION", "FOCUS"),
+    "ทาน": ("EAT", "ทาน/กิน", "ACTION", "FOCUS"),
+    "ข้าว": ("EAT", "ข้าว/อาหาร", "OBJECT", "FOCUS"),
+    "ดื่ม": ("DRINK", "ดื่ม", "ACTION", "FOCUS"),
+    "น้ำ": ("WATER", "น้ำ", "OBJECT", "FOCUS"),
+    "นม": ("MILK", "นม", "OBJECT", "FOCUS"),
+    "นอน": ("SLEEP", "นอน", "ACTION", "NEUTRAL"),
+    "ง่วง": ("SLEEP", "ง่วง/นอน", "MODIFIER", "NEUTRAL"),
+    "ขึ้น": ("UP", "ขึ้น", "ACTION", "FOCUS"),
+    "ลง": ("DOWN", "ลง", "ACTION", "FOCUS"),
+    "ไป": ("GO", "ไป", "ACTION", "FOCUS"),
+    "เดิน": ("GO", "เดิน/ไป", "ACTION", "FOCUS"),
+    "มา": ("COME", "มา", "ACTION", "FOCUS"),
+    "กลับ": ("COME", "กลับ", "ACTION", "FOCUS"),
+    "บ้าน": ("HOME", "บ้าน", "OBJECT", "FOCUS"),
+    "ห้อง": ("HOME", "ห้อง", "OBJECT", "FOCUS"),
+    "ฟัง": ("LISTEN", "ฟัง", "ACTION", "FOCUS"),
+    "มอง": ("LOOK", "มอง/ดู", "ACTION", "FOCUS"),
+    "ดู": ("LOOK", "ดู/มอง", "ACTION", "FOCUS"),
+    "เห็น": ("LOOK", "เห็น/มอง", "ACTION", "FOCUS"),
+    "เปิด": ("OPEN", "เปิด", "ACTION", "FOCUS"),
+    "ปิด": ("CLOSE", "ปิด", "ACTION", "FOCUS"),
+    "รอ": ("STOP", "รอ", "ACTION", "FOCUS"),
+    "อึ": ("POO", "อึ", "OBJECT", "FOCUS"),
+    "ฉี่": ("PEE", "ฉี่", "OBJECT", "FOCUS"),
+    "มีความสุข": ("HAPPY", "มีความสุข", "MODIFIER", "HAPPY"),
+    "เป็นห่วง": ("WORRY", "เป็นห่วง", "MODIFIER", "SAD"),
+    "คิดถึง": ("MISS", "คิดถึง", "ACTION", "SAD"),
+    "ไม่ชอบ": ("DISLIKE", "ไม่ชอบ", "ACTION", "DENY"),
+    "น่ารัก": ("CUTE", "น่ารัก", "MODIFIER", "HAPPY"),
+    "เสียใจ": ("SAD", "เสียใจ", "ACTION", "SAD"),
+    "เหนื่อย": ("SAD", "เหนื่อย", "MODIFIER", "SAD"),
+    "รัก": ("LOVE", "รัก", "ACTION", "HAPPY"),
+    "ชอบ": ("LIKE", "ชอบ", "ACTION", "HAPPY"),
+    "ดีใจ": ("HAPPY", "ดีใจ", "MODIFIER", "HAPPY"),
+    "สนุก": ("HAPPY", "สนุก", "MODIFIER", "HAPPY"),
+    "สวย": ("PRETTY", "สวย", "MODIFIER", "HAPPY"),
+    "เก่ง": ("GOOD", "เก่ง/ดีมาก", "MODIFIER", "HAPPY"),
+    "ดี": ("GOOD", "ดี", "MODIFIER", "HAPPY"),
+    "เศร้า": ("SAD", "เศร้า", "MODIFIER", "SAD"),
+    "กลัว": ("AFRAID", "กลัว", "MODIFIER", "SAD"),
+    "เมื่อไหร่": ("WHEN", "เมื่อไหร่?", "MODIFIER", "QUESTION"),
+    "อย่างไร": ("HOW", "อย่างไร?", "MODIFIER", "QUESTION"),
+    "ที่ไหน": ("WHERE", "ที่ไหน?", "MODIFIER", "QUESTION"),
+    "เท่าไร": ("QUESTION", "เท่าไร?", "MODIFIER", "QUESTION"),
+    "คำถาม": ("QUESTION", "คำถาม", "MODIFIER", "QUESTION"),
+    "อะไร": ("QUESTION", "อะไร?", "MODIFIER", "QUESTION"),
+    "ทำไม": ("QUESTION", "ทำไม?", "MODIFIER", "QUESTION"),
+    "ยังไง": ("HOW", "ยังไง?", "MODIFIER", "QUESTION"),
+    "ถาม": ("QUESTION", "ถาม", "MODIFIER", "QUESTION"),
+    "ไหม": ("QUESTION", "ใช่ไหม?", "MODIFIER", "QUESTION"),
+    "ใช่": ("YES", "ใช่", "MODIFIER", "EMPHASIS"),
+    "ได้": ("YES", "ได้/โอเค", "MODIFIER", "HAPPY"),
+    "ห้าม": ("NO", "ห้าม/ไม่", "MODIFIER", "DENY"),
+    "ไม่": ("NO", "ไม่", "MODIFIER", "DENY"),
+    "หนึ่ง": ("NUM_1", "เลข 1", "OBJECT", "FOCUS"), "1": ("NUM_1", "เลข 1", "OBJECT", "FOCUS"),
+    "สอง": ("NUM_2", "เลข 2", "OBJECT", "FOCUS"), "2": ("NUM_2", "เลข 2", "OBJECT", "FOCUS"),
+    "สาม": ("NUM_3", "เลข 3", "OBJECT", "FOCUS"), "3": ("NUM_3", "เลข 3", "OBJECT", "FOCUS"),
+    "สี่": ("NUM_4", "เลข 4", "OBJECT", "FOCUS"), "4": ("NUM_4", "เลข 4", "OBJECT", "FOCUS"),
+    "ห้า": ("NUM_5", "เลข 5", "OBJECT", "FOCUS"), "5": ("NUM_5", "เลข 5", "OBJECT", "FOCUS"),
 }
 
-def build_tsl_sequence(segments_with_time):
-    sequence = []
-    explain_cycle = [
-        ("TSL_EXPLAIN_R", "💬 อธิบาย — ผายมือขวาประกอบคำพูด"),
-        ("TSL_EXPLAIN_L", "💬 อธิบายต่อ — ผายมือซ้ายสลับจังหวะ"),
-        ("TSL_SPEAK", "🗣️ บรรยาย — เคลื่อนมือจากปากไปด้านหน้า"),
-        ("TSL_IMPORTANT", "⭐ เน้นย้ำ — ยกสองมือเน้นใจความ"),
-    ]
-    cyc_idx = 0
+# แมปตัวอักษรไทย -> ท่าสะกดนิ้วมือ (อ้างอิงจากภาพที่ 1-2: แบบสะกดนิ้วมือไทย)
+THAI_CHAR_MAP = {
+    "ก": "ASL_K", "ข": "ASL_K", "ค": "ASL_K", "ฆ": "ASL_K",
+    "ด": "ASL_D", "ต": "ASL_T", "ถ": "ASL_T", "ท": "ASL_H", "ธ": "ASL_H",
+    "บ": "ASL_B", "ป": "ASL_P", "พ": "ASL_P", "ผ": "ASL_P", "ฝ": "ASL_F", "ฟ": "ASL_F",
+    "ม": "ASL_M", "น": "ASL_N", "ง": "ASL_W", "จ": "ASL_J", "ฉ": "ASL_C", "ช": "ASL_C",
+    "ซ": "ASL_S", "ศ": "ASL_S", "ษ": "ASL_S", "ส": "ASL_S",
+    "ล": "ASL_L", "ว": "ASL_W", "ย": "ASL_Y", "ร": "ASL_R", "อ": "ASL_O", "ห": "ASL_H", "ฮ": "ASL_H",
+    "า": "ASL_A", "ะ": "ASL_A", "ิ": "ASL_I", "ี": "ASL_I", "ุ": "ASL_U", "ู": "ASL_U", "เ": "ASL_E", "โ": "ASL_O"
+}
 
-    for ts, sent in segments_with_time:
-        clean_sent = sent.strip()
-        if not clean_sent:
+SORTED_LEX_KEYS = sorted(SIGN_LEXICON.keys(), key=len, reverse=True)
+STOP_WORDS_SIGN = {"ที่","ซึ่ง","และ","หรือ","แต่","ก็","จะ","ให้","ว่า","เป็น","คือ","มี","ใน","ของ","กับ","จาก","อยู่","แล้ว","นะ","ครับ","ค่ะ","คะ","เลย","มาก","นี้","นั้น","การ","ความ","หน่อย","กัน","ด้วย","เคย","อย่าง","เดียว","ก็คง"}
+
+def detect_emotion(s: str) -> str:
+    if any(w in s for w in ["?", "ไหม", "อะไร", "ทำไม", "ยังไง", "อย่างไร", "ที่ไหน", "เมื่อไหร่", "เท่าไร", "ใคร"]): return "QUESTION"
+    if any(w in s for w in ["!", "ตกใจ", "ช็อก"]): return "SHOCK"
+    if any(w in s for w in ["เสียใจ", "ขอโทษ", "ไม่สบาย", "เศร้า", "เจ็บ", "กลัว"]): return "SAD"
+    if any(w in s for w in ["ไม่", "ห้าม", "ข่มขี่"]): return "DENY"
+    if any(w in s for w in ["สวัสดี", "ขอบคุณ", "ดีใจ", "รัก", "ชอบ", "โชคดี", "น่ารัก", "สวย", "เก่ง", "ยินดี", "ฉลาด", "โอเค"]): return "HAPPY"
+    return "FOCUS"
+
+def spell_word_steps(word: str):
+    """หั่นคำที่ไม่มีในพจนานุกรมเป็นตัวอักษรทีละตัว เพื่อสะกดนิ้วมือตามภาพอ้างอิง"""
+    steps = []
+    clean = re.sub(r'[^ก-ฮa-zA-Zา-ูเโ]', '', word)
+    for ch in clean[:8]:
+        up = ch.upper()
+        if 'A' <= up <= 'Z':
+            steps.append((f"ASL_{up}", f"สะกด '{up}'", "FOCUS"))
+        elif ch in THAI_CHAR_MAP:
+            steps.append((THAI_CHAR_MAP[ch], f"สะกด '{ch}'", "FOCUS"))
+    return steps
+
+def extract_signs_from_text(txt: str):
+    matches = []
+    occupied = [False] * len(txt)
+
+    for key in SORTED_LEX_KEYS:
+        start = 0
+        while True:
+            idx = txt.find(key, start)
+            if idx == -1:
+                break
+            end = idx + len(key)
+            if not any(occupied[idx:end]):
+                g, gl, role, ge = SIGN_LEXICON[key]
+                matches.append((idx, [(g, gl, ge)]))
+                for k in range(idx, end):
+                    occupied[k] = True
+            start = end
+
+    for tok in word_tokenize(txt, engine="newmm", keep_whitespace=False):
+        t = tok.strip()
+        if len(t) >= 2 and t not in STOP_WORDS_SIGN and re.match(r'^[\u0E00-\u0E7Fa-zA-Z]+$', t):
+            idx = txt.find(t)
+            if idx != -1 and not any(occupied[idx:idx + len(t)]):
+                sp_steps = spell_word_steps(t)
+                if sp_steps:
+                    matches.append((idx, sp_steps))
+                for k in range(idx, idx + len(t)):
+                    occupied[k] = True
+
+    matches.sort(key=lambda x: x[0])
+    result = []
+    for _, step_list in matches:
+        result.extend(step_list)
+    return result
+
+def build_sign_sequence(segments):
+    seq = []
+    for ts, sent in segments:
+        txt = sent.strip()
+        if not txt:
             continue
-
-        tokens = word_tokenize(clean_sent, engine="newmm", keep_whitespace=False)
-        matched_steps = []
-
-        for tok in tokens:
-            if tok in TSL_DICTIONARY:
-                g_code, g_label = TSL_DICTIONARY[tok]
-                if not matched_steps or matched_steps[-1][0] != g_code:
-                    matched_steps.append((g_code, f"{g_label} • คำ: '{tok}'"))
-
-        if not matched_steps:
-            g1, l1 = explain_cycle[cyc_idx % len(explain_cycle)]
-            cyc_idx += 1
-            g2, l2 = explain_cycle[cyc_idx % len(explain_cycle)]
-            cyc_idx += 1
-            matched_steps = [(g1, l1), (g2, l2)]
-        elif len(matched_steps) == 1 and len(clean_sent) > 20:
-            g_extra, l_extra = explain_cycle[cyc_idx % len(explain_cycle)]
-            cyc_idx += 1
-            matched_steps.append((g_extra, l_extra))
-
-        total_sent_dur = min(3.4, max(1.6, len(clean_sent) * 0.055))
-        per_step_dur = round(total_sent_dur / len(matched_steps), 2)
-
-        for g_code, g_label in matched_steps:
-            sequence.append({
+        emo = detect_emotion(txt)
+        steps = extract_signs_from_text(txt)
+        if not steps:
+            steps = [("EXPLAIN", "อธิบายเนื้อหา", emo), ("IMPORTANT", "จุดสำคัญ", emo)]
+        steps = steps[:14]
+        chain = " ➔ ".join(s[1] for s in steps[:6]) + (" ..." if len(steps) > 6 else "")
+        for g, gl, ge in steps:
+            dur = 1.25 if gl.startswith("สะกด") else 2.1
+            seq.append({
                 "timestamp": ts,
-                "sentence": clean_sent,
-                "gesture": g_code,
-                "label": g_label,
-                "duration": per_step_dur
+                "sentence": txt,
+                "gloss_chain": chain,
+                "active_gloss": gl,
+                "gesture": g,
+                "emotion": ge if ge != "NEUTRAL" else emo,
+                "duration": dur
             })
+    return seq
 
-    return sequence
+# ------------------------------------------------------------------
+# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper) & YouTube
+# ------------------------------------------------------------------
+def has_ffmpeg() -> bool:
+    return shutil.which("ffmpeg") is not None
 
 @st.cache_resource
-def load_whisper_model(model_size: str = "small"):
+def load_whisper(size="small"):
     from faster_whisper import WhisperModel
-    return WhisperModel(model_size, device="cpu", compute_type="int8")
+    return WhisperModel(size, device="cpu", compute_type="int8")
 
-def format_seconds(sec: float) -> str:
-    mins = int(sec // 60)
-    secs = int(sec % 60)
-    return f"{mins:02d}:{secs:02d}"
+def format_sec(sec):
+    sec = max(0, float(sec))
+    return f"{int(sec // 60):02d}:{int(sec % 60):02d}"
 
-def get_media_duration(file_path: str) -> float:
-    cmd = [
-        "ffprobe", "-v", "error", "-show_entries", "format=duration",
-        "-of", "default=noprint_wrappers=1:nokey=1", file_path
-    ]
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+def transcribe_full(path, model_size="small", pbar=None):
+    if not has_ffmpeg():
+        raise RuntimeError("ไม่พบโปรแกรม FFmpeg ในเครื่องนี้ กรุณาติดตั้งก่อนใช้งานครับ (Windows: winget install Gyan.FFmpeg)")
+    wav = os.path.join(tempfile.gettempdir(), f"edpulse_{uuid.uuid4().hex}.wav")
     try:
-        return float(proc.stdout.strip())
-    except Exception:
-        return 0.0
-
-def transcribe_media_full(file_path: str, model_size: str = "small", progress_bar=None):
-    total_dur = get_media_duration(file_path)
-    model = load_whisper_model(model_size)
-    thai_prompt = "บทเรียนภาษาไทย การบรรยายสรุปเนื้อหา สวัสดีครับ สวัสดีค่ะ นักเรียน นักศึกษา"
-    result = []
-
-    if total_dur <= 0:
-        wav_path = os.path.join(tempfile.gettempdir(), "full_fallback.wav")
-        subprocess.run(
-            ["ffmpeg", "-y", "-i", file_path, "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", wav_path],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        )
-        segments, _ = model.transcribe(
-            wav_path, language="th", beam_size=5,
-            vad_filter=False, condition_on_previous_text=False, initial_prompt=thai_prompt
-        )
-        for seg in segments:
-            txt = seg.text.strip()
-            if txt:
-                result.append((f"{format_seconds(seg.start)} - {format_seconds(seg.end)}", txt))
-        return result, total_dur
-
-    chunk_len = 30.0
-    num_chunks = math.ceil(total_dur / chunk_len)
-
-    for idx in range(num_chunks):
-        start_offset = idx * chunk_len
-        dur_chunk = min(chunk_len, total_dur - start_offset)
-        if dur_chunk < 0.5:
-            break
-
-        if progress_bar is not None:
-            progress_bar.progress(
-                min(0.99, (idx + 1) / num_chunks),
-                text=f"กำลังถอดเสียงช่วงที่ {idx + 1}/{num_chunks} ({format_seconds(start_offset)} - {format_seconds(start_offset + dur_chunk)}) จากทั้งหมด {format_seconds(total_dur)}..."
-            )
-
-        chunk_wav = os.path.join(tempfile.gettempdir(), f"chunk_{idx}.wav")
-        if os.path.exists(chunk_wav):
-            os.remove(chunk_wav)
-
-        cmd = [
-            "ffmpeg", "-y", "-ss", str(start_offset), "-t", str(dur_chunk),
-            "-i", file_path, "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1",
-            chunk_wav
-        ]
-        subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-
-        if not os.path.exists(chunk_wav) or os.path.getsize(chunk_wav) < 1000:
-            continue
-
-        segments, _ = model.transcribe(
-            chunk_wav,
-            language="th",
-            beam_size=5,
-            vad_filter=False,
-            condition_on_previous_text=False,
-            initial_prompt=thai_prompt
-        )
-        for seg in segments:
-            abs_start = start_offset + seg.start
-            abs_end = min(total_dur, start_offset + seg.end)
-            txt = seg.text.strip()
-            if txt:
-                result.append((f"{format_seconds(abs_start)} - {format_seconds(abs_end)}", txt))
-
-    if not result:
-        raise RuntimeError("ไม่พบเสียงพูดภาษาไทยในไฟล์นี้ กรุณาตรวจสอบระดับเสียงในคลิป")
-
-    return result, total_dur
+        if pbar: pbar.progress(0.2, text="กำลังแปลงไฟล์เสียงเป็น 16kHz Mono...")
+        cmd = ["ffmpeg", "-y", "-i", path, "-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1", wav]
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode != 0 or not os.path.exists(wav) or os.path.getsize(wav) < 1000:
+            raise RuntimeError("ไม่สามารถอ่านแทร็กเสียงจากไฟล์นี้ได้ (ตรวจสอบว่าไฟล์มีเสียงพูดและไม่เสียหาย)")
+        if pbar: pbar.progress(0.55, text=f"กำลังโหลดโมเดล Whisper ({model_size}) และถอดเสียงภาษาไทย...")
+        model = load_whisper(model_size)
+        segs, _ = model.transcribe(wav, language="th", beam_size=5, vad_filter=True, condition_on_previous_text=False)
+        res = [(f"{format_sec(s.start)} - {format_sec(s.end)}", s.text.strip()) for s in segs if s.text.strip()]
+        if not res:
+            raise RuntimeError("ไม่พบเสียงพูดภาษาไทยในไฟล์นี้")
+        return res
+    finally:
+        if os.path.exists(wav):
+            try: os.remove(wav)
+            except Exception: pass
 
 def extract_youtube_id(url: str):
-    for p in [
-        r'(?:v=|\/)([0-9A-Za-z_-]{11}).*',
-        r'(?:youtu\.be\/)([0-9A-Za-z_-]{11})',
-        r'(?:shorts\/)([0-9A-Za-z_-]{11})'
-    ]:
-        match = re.search(p, url)
-        if match:
-            return match.group(1)
+    for p in [r'(?:v=|\/embed\/|\/shorts\/|\/live\/|youtu\.be\/)([0-9A-Za-z_-]{11})', r'^([0-9A-Za-z_-]{11})$']:
+        m = re.search(p, url.strip())
+        if m: return m.group(1)
     return None
 
-def parse_json3_subtitles(sub_url: str):
-    req = urllib.request.Request(sub_url, headers={"User-Agent": "Mozilla/5.0"})
-    cap_json = json.loads(urllib.request.urlopen(req, timeout=15).read().decode("utf-8"))
-    events = cap_json.get("events", [])
-    segments = []
-    buf_words = []
-    buf_start = None
-    buf_end = 0.0
+def process_youtube(url, model_size="small", pbar=None):
+    vid = extract_youtube_id(url)
+    if not vid:
+        raise ValueError("ลิงก์ YouTube ไม่ถูกต้อง กรุณาวางลิงก์เช่น https://youtu.be/... หรือ https://www.youtube.com/watch?v=...")
 
-    for ev in events:
-        segs = ev.get("segs")
-        if not segs:
-            continue
-        start_sec = ev.get("tStartMs", 0) / 1000.0
-        dur_sec = ev.get("dDurationMs", 2000) / 1000.0
-        text_piece = "".join(s.get("utf8", "") for s in segs).replace("\n", " ").strip()
-        if not text_piece:
-            continue
-
-        if buf_start is None:
-            buf_start = start_sec
-        buf_words.append(text_piece)
-        buf_end = start_sec + dur_sec
-
-        if len(" ".join(buf_words)) >= 45 or text_piece.endswith((".", "?", "!", "ครับ", "ค่ะ")):
-            segments.append((f"{format_seconds(buf_start)} - {format_seconds(buf_end)}", " ".join(buf_words)))
-            buf_words, buf_start = [], None
-
-    if buf_words and buf_start is not None:
-        segments.append((f"{format_seconds(buf_start)} - {format_seconds(buf_end)}", " ".join(buf_words)))
-
-    return segments
-
-def process_youtube_full(yt_url: str, model_size: str = "small", progress_bar=None):
-    vid_id = extract_youtube_id(yt_url)
-    if not vid_id:
-        raise ValueError("ลิงก์ YouTube ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง")
-
-    clean_url = f"https://www.youtube.com/watch?v={vid_id}"
-    last_err = ""
-
-    # 1. ดึงคำบรรยายผ่าน YouTubeTranscriptApi
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
-        if hasattr(YouTubeTranscriptApi, "fetch"):
-            api = YouTubeTranscriptApi()
-            transcript_list = api.list(vid_id)
-        else:
-            transcript_list = YouTubeTranscriptApi.list_transcripts(vid_id)
+        if pbar: pbar.progress(0.25, text="กำลังค้นหาคำบรรยายไทยจาก YouTube...")
+        tlist = YouTubeTranscriptApi().list(vid) if hasattr(YouTubeTranscriptApi, "fetch") else YouTubeTranscriptApi.list_transcripts(vid)
+        raw = tlist.find_transcript(['th']).fetch()
+        segs, buf, bs, be = [], [], None, 0.0
+        for it in raw:
+            ts = it.start if hasattr(it, "start") else it["start"]
+            td = it.duration if hasattr(it, "duration") else it.get("duration", 2.0)
+            tt = (it.text if hasattr(it, "text") else it["text"]).strip()
+            if not tt: continue
+            if bs is None: bs = ts
+            buf.append(tt); be = ts + td
+            if len(" ".join(buf)) >= 48 or tt.endswith(("ครับ", "ค่ะ", ".", "?")):
+                segs.append((f"{format_sec(bs)} - {format_sec(be)}", " ".join(buf)))
+                buf, bs = [], None
+        if buf and bs is not None:
+            segs.append((f"{format_sec(bs)} - {format_sec(be)}", " ".join(buf)))
+        if segs:
+            return segs, f"ดึงคำบรรยายไทยสำเร็จ ({len(segs)} ช่วง)"
+    except Exception:
+        pass
 
-        try:
-            transcript = transcript_list.find_transcript(['th'])
-        except Exception:
-            first_t = next(iter(transcript_list))
-            transcript = first_t.translate('th') if first_t.is_translatable else first_t
-
-        fetched = transcript.fetch()
-        segments, buf_text, buf_start, buf_end = [], [], None, 0.0
-        for item in fetched:
-            t_start = item.start if hasattr(item, "start") else item["start"]
-            t_dur = item.duration if hasattr(item, "duration") else item.get("duration", 2.0)
-            t_txt = (item.text if hasattr(item, "text") else item["text"]).strip()
-            if buf_start is None:
-                buf_start = t_start
-            buf_text.append(t_txt)
-            buf_end = t_start + t_dur
-            if len(" ".join(buf_text)) >= 45 or t_txt.endswith((".", "?", "!", "ครับ", "ค่ะ")):
-                segments.append((f"{format_seconds(buf_start)} - {format_seconds(buf_end)}", " ".join(buf_text)))
-                buf_text, buf_start = [], None
-        if buf_text and buf_start is not None:
-            segments.append((f"{format_seconds(buf_start)} - {format_seconds(buf_end)}", " ".join(buf_text)))
-        if segments:
-            return segments, f"✅ ดึงซับไทยเต็มทั้งคลิปสำเร็จ ({len(segments)} ช่วงเวลา • จบที่ {segments[-1][0].split(' - ')[-1]})"
-    except Exception as e:
-        last_err = str(e)
-
-    # 2. ดึงผ่าน yt-dlp สำหรับเซิร์ฟเวอร์คลาวด์
+    if pbar: pbar.progress(0.4, text="คลิปนี้ไม่มีซับไทย กำลังดาวน์โหลดเสียงจาก YouTube...")
     import yt_dlp
-    attempt_configs = [
-        {"extractor_args": {"youtube": {"player_client": ["tv_embedded", "ios"]}}},
-        {"extractor_args": {"youtube": {"player_client": ["mweb", "web"]}}},
-    ]
+    out_tpl = os.path.join(tempfile.gettempdir(), f"{vid}_{uuid.uuid4().hex}.%(ext)s")
+    ydl_opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": "bestaudio[ext=m4a]/bestaudio/best", "outtmpl": out_tpl}
+    dl_path = None
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=True)
+            dl_path = ydl.prepare_filename(info)
+        if not dl_path or not os.path.exists(dl_path):
+            raise RuntimeError("ไม่สามารถดาวน์โหลดไฟล์เสียงจากคลิปนี้ได้ แนะนำให้ดาวน์โหลดไฟล์แล้วใช้แท็บ 'อัปโหลดไฟล์' แทนครับ")
+        return transcribe_full(dl_path, model_size, pbar), "ถอดเสียงจากวิดีโอ YouTube สำเร็จ"
+    finally:
+        if dl_path and os.path.exists(dl_path):
+            try: os.remove(dl_path)
+            except Exception: pass
 
-    info = None
-    for cfg in attempt_configs:
-        try:
-            opts = {
-                "quiet": True,
-                "no_warnings": True,
-                "nocolor": True,
-                "skip_download": True,
-                "writesubtitles": True,
-                "writeautomaticsub": True,
-                "subtitleslangs": ["th", "en"],
-                **cfg
-            }
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(clean_url, download=False)
-                if info:
-                    break
-        except Exception as e:
-            last_err = str(e)
-
-    if info:
-        for sub_source in [info.get("subtitles", {}), info.get("automatic_captions", {})]:
-            if not sub_source:
-                continue
-            lang_key = "th" if "th" in sub_source else (next(iter(sub_source.keys())) if sub_source else None)
-            if lang_key:
-                formats = sub_source[lang_key]
-                json3_fmt = next((f for f in formats if f.get("ext") == "json3"), None)
-                if json3_fmt and json3_fmt.get("url"):
-                    sub_url = json3_fmt["url"]
-                    if lang_key != "th":
-                        sub_url += "&tlang=th"
-                    segments = parse_json3_subtitles(sub_url)
-                    if segments:
-                        return segments, f"✅ ดึงคำบรรยายอัตโนมัติเต็มทั้งคลิปสำเร็จ ({len(segments)} ช่วงเวลา • จบที่ {segments[-1][0].split(' - ')[-1]})"
-
-    # 3. ดาวน์โหลดเสียงมาถอดเสียงทีละ 30 วินาที
-    temp_base = os.path.join(tempfile.gettempdir(), f"{vid_id}_yt_full")
-    for ext in [".m4a", ".webm", ".mp3", ".opus", ".mp4"]:
-        if os.path.exists(temp_base + ext):
-            os.remove(temp_base + ext)
-
-    for cfg in attempt_configs:
-        try:
-            opts_audio = {
-                "quiet": True,
-                "no_warnings": True,
-                "nocolor": True,
-                "format": "worstaudio/bestaudio",
-                "outtmpl": temp_base + ".%(ext)s",
-                **cfg
-            }
-            with yt_dlp.YoutubeDL(opts_audio) as ydl:
-                ydl.download([clean_url])
-            dl_file = next((temp_base + ext for ext in [".m4a", ".webm", ".mp3", ".opus", ".mp4"] if os.path.exists(temp_base + ext)), None)
-            if dl_file:
-                segments, total_dur = transcribe_media_full(dl_file, model_size=model_size, progress_bar=progress_bar)
-                return segments, f"✅ ถอดเสียงจาก YouTube เต็มคลิป ({format_seconds(total_dur)}) สำเร็จ ({len(segments)} ช่วงเวลา)"
-        except Exception as e:
-            last_err = str(e)
-
-    clean_msg = re.sub(r'\x1b\[[0-9;]*m', '', last_err)
-    raise RuntimeError(f"YouTube บล็อกการดึงข้อมูลจากเซิร์ฟเวอร์ ({clean_msg[:110]}) — สามารถเปิดเล่นคลิปด้านล่างแล้วกดอัดเสียงสดหรืออัปโหลดไฟล์วิดีโอแทนได้ครับ")
-
-STOPWORDS = {
-    "ที่", "ซึ่ง", "อัน", "และ", "หรือ", "แต่", "ก็", "จะ", "ได้", "ให้", "ว่า",
-    "เป็น", "คือ", "มี", "ใน", "ของ", "กับ", "จาก", "ถึง", "อยู่", "แล้ว", "นะ",
-    "ครับ", "ค่ะ", "คะ", "จ้า", "เลย", "มาก", "นี้", "นั้น", "โน้น", "การ", "ความ",
-    "อย่าง", "แบบ", "ไป", "มา", "ขึ้น", "ลง", "เข้า", "ออก", "กัน", "เอง", "ด้วย"
-}
-
-def summarize_for_study(full_text: str, max_points: int = 5):
-    if not full_text or not full_text.strip():
-        return [], []
-    clean_text = re.sub(r'\s+', ' ', full_text).strip()
-    words = word_tokenize(clean_text, engine="newmm", keep_whitespace=False)
+STOP = {"ที่","ซึ่ง","และ","หรือ","แต่","ก็","จะ","ได้","ให้","ว่า","เป็น","คือ","มี","ใน","ของ","กับ","จาก","อยู่","แล้ว","นะ","ครับ","ค่ะ","คะ","เลย","มาก","นี้","นั้น","การ","ความ"}
+def summarize_content(text, n=4):
+    if not text.strip(): return [], []
+    words = word_tokenize(text, engine="newmm", keep_whitespace=False)
     tagged = pos_tag(words, engine="perceptron", corpus="orchid")
-    content_words = [
-        w for w, pos in tagged
-        if len(w) >= 2 and w not in STOPWORDS and re.match(r'^[\u0E00-\u0E7Fa-zA-Z]+$', w)
-        and (pos.startswith("N") or pos.startswith("V"))
-    ]
-    word_freq = Counter(content_words)
-    top_keywords = [w for w, _ in word_freq.most_common(10)]
-    raw_sentences = sent_tokenize(clean_text)
-    if len(raw_sentences) <= 1:
-        chunks, current = [], []
-        for w in words:
-            current.append(w)
-            if len(current) >= 16 and w in {"ครับ", "ค่ะ", "แล้ว", "นะ", "ด้วย", "กัน", "เลย", "ได้"}:
-                chunks.append("".join(current).strip())
-                current = []
-        if current:
-            chunks.append("".join(current).strip())
-        raw_sentences = [c for c in chunks if len(c) > 10]
-    scored = []
-    for idx, sent in enumerate(raw_sentences):
-        s_words = word_tokenize(sent, engine="newmm", keep_whitespace=False)
-        if len(s_words) < 3:
-            continue
-        score = sum(word_freq.get(w, 0) for w in s_words) / (len(s_words) ** 0.7)
-        if idx == 0 or idx == len(raw_sentences) - 1:
-            score *= 1.15
-        scored.append((idx, sent.strip(), score))
-    top_scored = sorted(scored, key=lambda x: x[2], reverse=True)[:max_points]
-    ordered_points = [item[1] for item in sorted(top_scored, key=lambda x: x[0])]
-    return ordered_points or [clean_text], top_keywords
+    freq = Counter(w for w, p in tagged if len(w) >= 2 and w not in STOP and re.match(r'^[\u0E00-\u0E7Fa-zA-Z]+$', w) and (p.startswith("N") or p.startswith("V")))
+    kws = [w for w, _ in freq.most_common(8)]
+    sents = sent_tokenize(text)
+    scored = [(i, s.strip(), sum(freq.get(w, 0) for w in word_tokenize(s, engine="newmm")) / max(1, len(s) ** 0.5)) for i, s in enumerate(sents) if len(s.strip()) > 5]
+    top = [x[1] for x in sorted(sorted(scored, key=lambda x: x[2], reverse=True)[:n], key=lambda x: x[0])]
+    return top or [text], kws
 
-def render_3d_avatar(sign_sequence, speed_multiplier=1.0):
+# ------------------------------------------------------------------
+# 3. โมเดลล่ามภาษามือ 3D (พื้นหลังสีกรมท่า + สะกดนิ้วมือ A-Z & ก-ฮ)
+# ------------------------------------------------------------------
+def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
     seq_json = json.dumps(sign_sequence, ensure_ascii=False)
-    html_code = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-    <meta charset="utf-8">
-    <style>
-        html, body {{
-            margin: 0; padding: 0; overflow: hidden;
-            background-color: #000000 !important;
-            font-family: 'Prompt', sans-serif;
-        }}
-        #canvas-container {{
-            width: 100vw; height: 610px; position: relative;
-            background-color: #000000 !important;
-        }}
-        #subtitle-box {{
-            position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
-            background: #0D0A1A; border: 2px solid #A855F7;
-            padding: 12px 22px; border-radius: 18px;
-            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.95);
-            text-align: center; width: 92%; max-width: 700px; z-index: 10;
-        }}
-        #gesture-badge {{
-            display: inline-block;
-            background: #7C3AED;
-            color: #FFFFFF;
-            font-size: 14px;
-            font-weight: 700;
-            padding: 4px 14px;
-            border-radius: 999px;
-            margin-bottom: 6px;
-        }}
-        #current-sentence {{
-            font-size: 18px; font-weight: 600; color: #FFFFFF; margin: 0; line-height: 1.4;
-        }}
-        #gesture-tag {{
-            font-size: 12px; color: #D8B4FE; margin: 4px 0 0 0;
-        }}
-        #controls {{
-            position: absolute; top: 14px; right: 14px; display: flex; gap: 8px; z-index: 10;
-        }}
-        .ctrl-btn {{
-            background: #1F1B33; border: 1px solid #A855F7; color: #FFFFFF;
-            padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 600; cursor: pointer;
-        }}
-        .ctrl-btn:hover {{ background: #9333EA; }}
-    </style>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-    </head>
-    <body>
-    <div id="canvas-container">
-        <div id="controls">
-            <button class="ctrl-btn" onclick="replaySequence()">🔄 เล่นซ้ำทั้งคลิป</button>
-            <button class="ctrl-btn" onclick="resetCamera()">🎥 มุมตรง</button>
-        </div>
-        <div id="subtitle-box">
-            <div id="gesture-badge">👋 พร้อมแปลภาษามือไทย (TSL)</div>
-            <p id="current-sentence">มือใหญ่ชัดเจน วางตำแหน่งตรงจุดบนร่างกาย 💜</p>
-            <p id="gesture-tag">ลากเมาส์หมุนมุมมองได้ 360°</p>
-        </div>
-    </div>
-
+    html = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+    html,body{{margin:0;padding:0;overflow:hidden;background:#0F172A;font-family:'Prompt',sans-serif;}}
+    #c{{width:100%;height:385px;position:relative;background:radial-gradient(circle at 50% 35%,#1E3A8A,#0F172A);border:2px solid #334155;border-radius:14px;box-sizing:border-box;overflow:hidden;}}
+    #b{{position:absolute;top:8px;left:8px;background:#0F766E;color:#FFF;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:600;z-index:10;}}
+    #ctr{{position:absolute;top:8px;right:8px;display:flex;gap:5px;z-index:10;}}
+    .btn{{background:rgba(15,23,42,.85);border:1px solid #14B8A6;color:#FFF;padding:3px 9px;border-radius:999px;font-size:10.5px;font-weight:600;cursor:pointer;}}
+    #sub{{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:rgba(15,23,42,.92);border:1px solid #2DD4BF;padding:7px 14px;border-radius:10px;text-align:center;width:93%;max-width:520px;z-index:10;}}
+    #gp{{display:inline-block;background:#0F766E;color:#CCFBF1;font-size:10.5px;font-weight:600;padding:1px 9px;border-radius:999px;margin-bottom:2px;}}
+    #st{{font-size:13.5px;font-weight:600;color:#FFF;margin:2px 0 0;}}
+    #at{{font-size:11.5px;color:#FDE047;margin:2px 0 0;font-weight:600;}}
+    </style><script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script></head><body>
+    <div id="c"><div id="b">🤟 ล่ามภาษามือสากล 3D (IS + Fingerspelling)</div>
+    <div id="ctr"><button class="btn" onclick="tp()" id="pb">⏸️ พัก</button><button class="btn" onclick="rp()">🔄 ซ้ำ</button><button class="btn" onclick="rc()">🎥 ตรง</button></div>
+    <div id="sub"><div id="gp">โครงสร้างภาษามือ</div><p id="st">กำลังโหลด...</p><p id="at">ลากเมาส์หมุนดูองศามือได้</p></div></div>
     <script>
-        const sequence = {seq_json};
-        const speedMult = {speed_multiplier};
+    const seq={seq_json}, spd={speed_multiplier};
+    const el=document.getElementById('c');
+    const scene=new THREE.Scene(); scene.background=new THREE.Color(0x0F172A);
+    const cam=new THREE.PerspectiveCamera(34,el.clientWidth/el.clientHeight,0.1,100);
+    cam.position.set(0,1.42,4.15); cam.lookAt(0,1.32,0);
+    const ren=new THREE.WebGLRenderer({{antialias:true}}); ren.setSize(el.clientWidth,el.clientHeight); ren.setPixelRatio(window.devicePixelRatio); el.appendChild(ren.domElement);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x475569,1.15));
+    const kl=new THREE.DirectionalLight(0xffffff,1.3); kl.position.set(2.2,3.8,4); scene.add(kl);
+    const rl=new THREE.DirectionalLight(0xe2e8f0,0.7); rl.position.set(-2.4,1.6,2.5); scene.add(rl);
 
-        const container = document.getElementById('canvas-container');
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x000000);
+    const skin=new THREE.MeshStandardMaterial({{color:0xF6C7AA,roughness:0.42}});
+    const jMat=new THREE.MeshStandardMaterial({{color:0xE6B190,roughness:0.46}});
+    const nailM=new THREE.MeshStandardMaterial({{color:0xFFF5EE,roughness:0.25}});
+    const suit=new THREE.MeshStandardMaterial({{color:0x475569,roughness:0.55}});
+    const shirt=new THREE.MeshStandardMaterial({{color:0x0F766E,roughness:0.45}});
+    const hair=new THREE.MeshStandardMaterial({{color:0x1E293B,roughness:0.65}});
+    const eyeW=new THREE.MeshStandardMaterial({{color:0xFFFFFF,roughness:0.2}});
+    const pup=new THREE.MeshStandardMaterial({{color:0x0F172A,roughness:0.1}});
+    const mMat=new THREE.MeshStandardMaterial({{color:0xBE123C,roughness:0.35}});
 
-        const camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.1, 100);
-        camera.position.set(0, 1.46, 3.85);
-        camera.lookAt(0, 1.38, 0);
+    const av=new THREE.Group(); scene.add(av);
+    const torso=new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.38,1.22,32),suit); torso.position.y=0.92; av.add(torso);
+    const sh=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.08,0.64,16),shirt); sh.position.set(0,1.22,0.34); sh.rotation.x=-0.1; av.add(sh);
+    const nk=new THREE.Mesh(new THREE.CylinderGeometry(0.145,0.165,0.22,24),skin); nk.position.y=1.63; av.add(nk);
+    const hd=new THREE.Group(); hd.position.set(0,1.94,0); av.add(hd);
+    hd.add(new THREE.Mesh(new THREE.SphereGeometry(0.34,32,32),skin));
+    const hr=new THREE.Mesh(new THREE.SphereGeometry(0.358,32,32,0,Math.PI*2,0,Math.PI*0.58),hair); hr.rotation.x=-0.18; hd.add(hr);
+    const mkEye=x=>{{const g=new THREE.Group();g.position.set(x,0.035,0.315);g.add(new THREE.Mesh(new THREE.SphereGeometry(0.042,16,16),eyeW));const p=new THREE.Mesh(new THREE.SphereGeometry(0.024,16,16),pup);p.position.z=0.024;g.add(p);hd.add(g);return g;}};
+    mkEye(-0.115); mkEye(0.115);
+    const lBr=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.019,0.02),hair); lBr.position.set(-0.115,0.112,0.325); hd.add(lBr);
+    const rBr=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.019,0.02),hair); rBr.position.set(0.115,0.112,0.325); hd.add(rBr);
+    const mth=new THREE.Mesh(new THREE.SphereGeometry(0.046,20,16),mMat); mth.scale.set(1.22,0.44,0.5); mth.position.set(0,-0.09,0.322); hd.add(mth);
 
-        const renderer = new THREE.WebGLRenderer({{ antialias: true, alpha: false }});
-        renderer.setClearColor(0x000000, 1);
-        renderer.setSize(container.clientWidth, container.clientHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-        container.appendChild(renderer.domElement);
+    function makeArm(isL){{
+        const s = isL ? -1 : 1;
+        const shd = new THREE.Group(); shd.position.set(s * 0.65, 1.42, 0.06); av.add(shd);
+        shd.add(new THREE.Mesh(new THREE.SphereGeometry(0.132, 24, 24), suit));
+        const ua = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.086, 0.42, 24), suit); ua.position.y = -0.21; shd.add(ua);
 
-        scene.add(new THREE.HemisphereLight(0xffffff, 0x251a45, 1.0));
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.45);
-        keyLight.position.set(2.2, 3.8, 4.2);
-        scene.add(keyLight);
-        const fillLight = new THREE.DirectionalLight(0xe9d5ff, 0.7);
-        fillLight.position.set(-2.5, 1.8, 2.5);
-        scene.add(fillLight);
-        const rimLight = new THREE.DirectionalLight(0xc084fc, 1.05);
-        rimLight.position.set(0, 2.5, -3.0);
-        scene.add(rimLight);
+        const elb = new THREE.Group(); elb.position.set(0, -0.43, 0); shd.add(elb);
+        elb.add(new THREE.Mesh(new THREE.SphereGeometry(0.084, 20, 20), suit));
+        const fa = new THREE.Mesh(new THREE.CylinderGeometry(0.086, 0.072, 0.38, 24), suit); fa.position.y = -0.19; elb.add(fa);
+        const cf = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.032, 24), shirt); cf.position.y = -0.385; elb.add(cf);
 
-        const skinMat = new THREE.MeshStandardMaterial({{ color: 0xFFE2CE, roughness: 0.35 }});
-        const knuckleMat = new THREE.MeshStandardMaterial({{ color: 0xF0BEA0, roughness: 0.42 }});
-        const nailMat = new THREE.MeshStandardMaterial({{ color: 0xFFF5F0, roughness: 0.2 }});
-        const jacketMat = new THREE.MeshStandardMaterial({{ color: 0x6D28D9, roughness: 0.45 }});
-        const innerShirtMat = new THREE.MeshStandardMaterial({{ color: 0xF3E8FF, roughness: 0.5 }});
-        const collarMat = new THREE.MeshStandardMaterial({{ color: 0x4C1D95, roughness: 0.4 }});
-        const hairMat = new THREE.MeshStandardMaterial({{ color: 0x2E1A47, roughness: 0.55 }});
-        const eyeMat = new THREE.MeshStandardMaterial({{ color: 0x0F071E, roughness: 0.15 }});
-        const boneEdgeMat = new THREE.LineBasicMaterial({{ color: 0xD99B78, transparent: true, opacity: 0.65 }});
+        const wr = new THREE.Group(); wr.position.set(0, -0.415, 0); wr.scale.set(1.32, 1.32, 1.32); elb.add(wr);
+        const wj = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.062, 0.045, 20), skin);
+        wj.scale.set(1.15, 1.0, 0.62); wj.position.y = -0.022; wr.add(wj);
+        const pm = new THREE.Mesh(new THREE.BoxGeometry(0.156, 0.165, 0.048), skin);
+        pm.position.set(0, -0.112, 0); wr.add(pm);
+        const knBar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.156, 16), skin);
+        knBar.rotation.z = Math.PI / 2; knBar.position.set(0, -0.192, 0); wr.add(knBar);
+        const thPad = new THREE.Mesh(new THREE.SphereGeometry(0.046, 18, 18), skin);
+        thPad.scale.set(0.85, 1.25, 0.68); thPad.position.set(-s * 0.058, -0.105, 0.018); wr.add(thPad);
 
-        const avatar = new THREE.Group();
-        scene.add(avatar);
-
-        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.38, 1.18, 32), jacketMat);
-        torso.position.y = 0.95;
-        avatar.add(torso);
-
-        const chestV = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.07, 0.62, 16), innerShirtMat);
-        chestV.position.set(0, 1.22, 0.35);
-        chestV.rotation.x = -0.12;
-        avatar.add(chestV);
-
-        const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.14, 24), collarMat);
-        collar.position.y = 1.56;
-        avatar.add(collar);
-
-        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.22, 24), skinMat);
-        neck.position.y = 1.66;
-        avatar.add(neck);
-
-        const headGroup = new THREE.Group();
-        headGroup.position.set(0, 1.98, 0);
-        avatar.add(headGroup);
-
-        headGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.35, 32, 32), skinMat));
-        const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.37, 32, 32, 0, Math.PI * 2, 0, Math.PI * 0.60), hairMat);
-        hairBack.rotation.x = -0.15;
-        headGroup.add(hairBack);
-
-        const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 16), eyeMat);
-        leftEye.position.set(-0.12, 0.03, 0.33);
-        headGroup.add(leftEye);
-
-        const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 16, 16), eyeMat);
-        rightEye.position.set(0.12, 0.03, 0.33);
-        headGroup.add(rightEye);
-
-        const leftBrow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.018, 0.02), hairMat);
-        leftBrow.position.set(-0.12, 0.11, 0.335);
-        headGroup.add(leftBrow);
-
-        const rightBrow = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.018, 0.02), hairMat);
-        rightBrow.position.set(0.12, 0.11, 0.335);
-        headGroup.add(rightBrow);
-
-        const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.058, 0.014, 12, 24, Math.PI), new THREE.MeshStandardMaterial({{ color: 0xE11D48 }}));
-        mouth.rotation.z = Math.PI;
-        mouth.position.set(0, -0.08, 0.338);
-        headGroup.add(mouth);
-
-        function createAnatomicalArm(isLeft) {{
-            const side = isLeft ? -1 : 1;
-            const shoulderPivot = new THREE.Group();
-            shoulderPivot.position.set(side * 0.56, 1.45, 0);
-            avatar.add(shoulderPivot);
-
-            shoulderPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.135, 24, 24), jacketMat));
-            const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.09, 0.44, 24), jacketMat);
-            upperArm.position.y = -0.22;
-            shoulderPivot.add(upperArm);
-
-            const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.045, 24), collarMat);
-            cuff.position.y = -0.43;
-            shoulderPivot.add(cuff);
-
-            const elbowPivot = new THREE.Group();
-            elbowPivot.position.set(0, -0.46, 0);
-            shoulderPivot.add(elbowPivot);
-
-            elbowPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.086, 20, 20), skinMat));
-            const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.070, 0.42, 24), skinMat);
-            forearm.position.y = -0.21;
-            elbowPivot.add(forearm);
-
-            const wristPivot = new THREE.Group();
-            wristPivot.position.set(0, -0.44, 0);
-            wristPivot.scale.set(1.35, 1.35, 1.35);
-            elbowPivot.add(wristPivot);
-
-            wristPivot.add(new THREE.Mesh(new THREE.SphereGeometry(0.072, 18, 18), knuckleMat));
-
-            const palmGroup = new THREE.Group();
-            wristPivot.add(palmGroup);
-
-            const palmGeo = new THREE.BoxGeometry(0.21, 0.22, 0.062);
-            const palm = new THREE.Mesh(palmGeo, skinMat);
-            palm.position.y = -0.11;
-            palm.add(new THREE.LineSegments(new THREE.EdgesGeometry(palmGeo), boneEdgeMat));
-            palmGroup.add(palm);
-
-            const thenar = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), skinMat);
-            thenar.scale.set(0.9, 1.4, 0.75);
-            thenar.position.set(-side * 0.065, -0.09, 0.022);
-            palmGroup.add(thenar);
-
-            function makeBonePhalanx(w, h, d, hasNail) {{
-                const geo = new THREE.BoxGeometry(w, h, d);
-                const mesh = new THREE.Mesh(geo, skinMat);
-                mesh.position.y = -h / 2;
-                mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), boneEdgeMat));
-                if (hasNail) {{
-                    const nail = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, h * 0.55, 0.008), nailMat);
-                    nail.position.set(0, -h * 0.18, -d / 2 - 0.002);
-                    mesh.add(nail);
-                }}
-                return mesh;
+        function seg(rt, rb, ln, tip){{
+            const g = new THREE.Group();
+            const c = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, ln, 20), skin); c.position.y = -ln / 2; g.add(c);
+            const cap = new THREE.Mesh(new THREE.SphereGeometry(rb, 16, 16), tip ? skin : jMat); cap.position.y = -ln; g.add(cap);
+            if(tip){{
+                const nl = new THREE.Mesh(new THREE.BoxGeometry(rb * 1.25, ln * 0.52, rb * 0.28), nailM);
+                nl.position.set(0, -ln * 0.62, -rb * 0.85); g.add(nl);
             }}
-
-            const fingers = [];
-            const fingerOffsets = [-side * 0.078, -side * 0.026, side * 0.026, side * 0.078];
-            const fingerLengths = [0.165, 0.19, 0.178, 0.145];
-            const fingerWidths = [0.036, 0.038, 0.036, 0.032];
-
-            for (let i = 0; i < 4; i++) {{
-                const fPivot = new THREE.Group();
-                fPivot.position.set(fingerOffsets[i], -0.22, 0);
-                fPivot.add(new THREE.Mesh(new THREE.SphereGeometry(fingerWidths[i] * 0.58, 12, 12), knuckleMat));
-
-                const s1 = fingerLengths[i] * 0.42;
-                const s2 = fingerLengths[i] * 0.33;
-                const s3 = fingerLengths[i] * 0.25;
-
-                fPivot.add(makeBonePhalanx(fingerWidths[i], s1, 0.036, false));
-
-                const midJoint = new THREE.Group();
-                midJoint.position.set(0, -s1, 0);
-                midJoint.add(new THREE.Mesh(new THREE.SphereGeometry(fingerWidths[i] * 0.52, 12, 12), knuckleMat));
-                midJoint.add(makeBonePhalanx(fingerWidths[i] * 0.92, s2, 0.033, false));
-
-                const tipJoint = new THREE.Group();
-                tipJoint.position.set(0, -s2, 0);
-                tipJoint.add(new THREE.Mesh(new THREE.SphereGeometry(fingerWidths[i] * 0.46, 12, 12), knuckleMat));
-                tipJoint.add(makeBonePhalanx(fingerWidths[i] * 0.85, s3, 0.029, true));
-
-                midJoint.add(tipJoint);
-                fPivot.add(midJoint);
-                wristPivot.add(fPivot);
-                fingers.push({{ base: fPivot, mid: midJoint, tip: tipJoint }});
-            }}
-
-            const thumbBase = new THREE.Group();
-            thumbBase.position.set(-side * 0.112, -0.11, 0.025);
-            thumbBase.add(new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 12), knuckleMat));
-            thumbBase.add(makeBonePhalanx(0.042, 0.075, 0.038, false));
-
-            const thumbTip = new THREE.Group();
-            thumbTip.position.set(0, -0.075, 0);
-            thumbTip.add(new THREE.Mesh(new THREE.SphereGeometry(0.022, 12, 12), knuckleMat));
-            thumbTip.add(makeBonePhalanx(0.038, 0.062, 0.034, true));
-
-            thumbBase.add(thumbTip);
-            wristPivot.add(thumbBase);
-
-            return {{
-                side,
-                shoulder: shoulderPivot,
-                elbow: elbowPivot,
-                wrist: wristPivot,
-                fingers,
-                thumbBase,
-                thumbTip
-            }};
+            return g;
         }}
-
-        const rightArm = createAnatomicalArm(false);
-        const leftArm = createAnatomicalArm(true);
-
-        const TSL_POSES = {{
-            IDLE: {{
-                rShoulder: [-0.35, 0.15, -0.25], rElbow: [-1.15, 0.15, 0], rWrist: [0.3, 0.4, 0],
-                rFingers: [0.22, 0.25, 0.28, 0.3], rSpread: 0.02, rThumb: [0.25, 0.55],
-                lShoulder: [-0.35, -0.15, 0.25], lElbow: [-1.15, -0.15, 0], lWrist: [0.3, -0.4, 0],
-                lFingers: [0.22, 0.25, 0.28, 0.3], lSpread: 0.02, lThumb: [0.25, 0.55],
-                head: [0, 0, 0], motion: "STATIC_BREATHE"
-            }},
-            TSL_HELLO: {{
-                rShoulder: [-1.55, 0.1, -0.78], rElbow: [-1.5, 0.05, 0], rWrist: [1.45, 0.1, 0],
-                rFingers: [0, 0, 0, 0], rSpread: 0.08, rThumb: [0.1, 0.75],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0.02, lThumb: [0.2, 0.5],
-                head: [0.05, 0, -0.05], motion: "WAVE_WRIST"
-            }},
-            TSL_WELCOME: {{
-                rShoulder: [-1.05, 0.15, -0.75], rElbow: [-0.95, 0.2, 0], rWrist: [1.0, 1.15, 0],
-                rFingers: [0, 0, 0, 0], rSpread: 0.04, rThumb: [0.15, 0.65],
-                lShoulder: [-1.05, -0.15, 0.75], lElbow: [-0.95, -0.2, 0], lWrist: [1.0, -1.15, 0],
-                lFingers: [0, 0, 0, 0], lSpread: 0.04, lThumb: [0.15, 0.65],
-                head: [0.05, 0, 0], motion: "WIDE_SWEEP_IN"
-            }},
-            TSL_THANK: {{
-                rShoulder: [-1.25, 0.48, -0.35], rElbow: [-1.95, 0.1, 0], rWrist: [1.2, 0.65, 0],
-                rFingers: [0, 0, 0, 0], rSpread: 0, rThumb: [0.1, 0.35],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.18, 0, 0], motion: "THANK_FORWARD"
-            }},
-            TSL_SORRY: {{
-                rShoulder: [-0.85, 0.78, -0.2], rElbow: [-1.85, 0.05, 0], rWrist: [0.9, 1.0, 0],
-                rFingers: [1.55, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [0.85, 0.2],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.14, 0, 0.08], motion: "ARM_CIRCLE_CHEST"
-            }},
-            TSL_LOVE: {{
-                rShoulder: [-0.92, 0.92, -0.12], rElbow: [-1.95, 0, 0], rWrist: [0.95, 1.15, 0],
-                rFingers: [0.1, 0.1, 0.1, 0.1], rSpread: 0, rThumb: [0.2, 0.4],
-                lShoulder: [-0.92, -0.92, 0.12], lElbow: [-1.95, 0, 0], lWrist: [0.95, -1.15, 0],
-                lFingers: [0.1, 0.1, 0.1, 0.1], lSpread: 0, lThumb: [0.2, 0.4],
-                head: [0.08, 0, -0.06], motion: "HUG_PULSE"
-            }},
-            TSL_HAPPY: {{
-                rShoulder: [-1.35, 0.18, -0.75], rElbow: [-1.45, 0.1, 0], rWrist: [1.35, 0.2, 0],
-                rFingers: [0, 0, 0, 0], rSpread: 0.1, rThumb: [0.1, 0.8],
-                lShoulder: [-1.35, -0.18, 0.75], lElbow: [-1.45, -0.1, 0], lWrist: [1.35, -0.2, 0],
-                lFingers: [0, 0, 0, 0], lSpread: 0.1, lThumb: [0.1, 0.8],
-                head: [-0.08, 0, 0], motion: "WAVE_WRIST"
-            }},
-            TSL_STUDY: {{
-                rShoulder: [-0.95, 0.34, -0.45], rElbow: [-1.35, 0.35, 0], rWrist: [0.95, 1.25, 0],
-                rFingers: [0, 0, 0, 0], rSpread: 0, rThumb: [0.1, 0.5],
-                lShoulder: [-0.95, -0.34, 0.45], lElbow: [-1.35, -0.35, 0], lWrist: [0.95, -1.25, 0],
-                lFingers: [0, 0, 0, 0], lSpread: 0, lThumb: [0.1, 0.5],
-                head: [0.12, 0, 0], motion: "BOOK_OPEN_WIDE"
-            }},
-            TSL_KNOW: {{
-                rShoulder: [-1.45, 0.25, -0.52], rElbow: [-1.95, 0.05, 0], rWrist: [1.3, 0.55, 0],
-                rFingers: [0, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [0.85, 0.2],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.05, 0.08, 0.05], motion: "TAP_HEAD"
-            }},
-            TSL_TEACH: {{
-                rShoulder: [-1.35, 0.25, -0.58], rElbow: [-1.5, 0.15, 0], rWrist: [1.25, 0.3, 0],
-                rFingers: [0.85, 1.45, 1.45, 1.45], rSpread: 0, rThumb: [0.85, 0.2],
-                lShoulder: [-1.35, -0.25, 0.58], lElbow: [-1.5, -0.15, 0], lWrist: [1.25, -0.3, 0],
-                lFingers: [0.85, 1.45, 1.45, 1.45], lSpread: 0, lThumb: [0.85, 0.2],
-                head: [0.05, 0, 0], motion: "BOTH_ARMS_REACH"
-            }},
-            TSL_UNDERSTAND: {{
-                rShoulder: [-1.42, 0.22, -0.55], rElbow: [-1.92, 0.05, 0], rWrist: [1.3, 0.35, 0],
-                rFingers: [0, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [0.85, 0.2],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [-0.08, 0, 0], motion: "NOD_CONFIRM"
-            }},
-            TSL_CONFUSED: {{
-                rShoulder: [-1.35, 0.22, -0.58], rElbow: [-1.75, 0.1, 0], rWrist: [1.25, 0.35, 0],
-                rFingers: [0.85, 0.85, 0.85, 0.85], rSpread: 0.08, rThumb: [0.4, 0.7],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.04, 0.12, 0.12], motion: "WAVE_WRIST"
-            }},
-            TSL_QUESTION: {{
-                rShoulder: [-1.05, 0.25, -0.62], rElbow: [-1.15, 0.25, 0], rWrist: [1.0, 1.35, 0],
-                rFingers: [0.1, 0.1, 0.1, 0.1], rSpread: 0.08, rThumb: [0.1, 0.75],
-                lShoulder: [-1.05, -0.25, 0.62], lElbow: [-1.15, -0.25, 0], lWrist: [1.0, -1.35, 0],
-                lFingers: [0.1, 0.1, 0.1, 0.1], lSpread: 0.08, lThumb: [0.1, 0.75],
-                head: [0.06, -0.08, 0.1], motion: "ALTERNATE_ARMS"
-            }},
-            TSL_HELP: {{
-                rShoulder: [-0.98, 0.45, -0.35], rElbow: [-1.3, 0.25, 0], rWrist: [0.85, 0.55, 0],
-                rFingers: [1.55, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [-0.15, 0.95],
-                lShoulder: [-0.92, -0.42, 0.38], lElbow: [-1.25, -0.3, 0], lWrist: [0.95, -1.35, 0],
-                lFingers: [0, 0, 0, 0], lSpread: 0, lThumb: [0.1, 0.5],
-                head: [0.06, 0, 0], motion: "BOTH_ARMS_LIFT"
-            }},
-            TSL_SPEAK: {{
-                rShoulder: [-1.25, 0.38, -0.45], rElbow: [-1.75, 0.1, 0], rWrist: [1.22, 0.45, 0],
-                rFingers: [0, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [0.85, 0.2],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.04, 0, 0], motion: "ARM_FORWARD_REACH"
-            }},
-            TSL_LISTEN: {{
-                rShoulder: [-1.42, 0.08, -0.75], rElbow: [-1.92, 0.05, 0], rWrist: [1.25, 0.65, 0],
-                rFingers: [0.35, 0.35, 0.35, 0.35], rSpread: 0, rThumb: [0.2, 0.5],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.05, -0.14, 0.1], motion: "STATIC_BREATHE"
-            }},
-            TSL_LOOK: {{
-                rShoulder: [-1.35, 0.3, -0.52], rElbow: [-1.72, 0.1, 0], rWrist: [1.22, 0.35, 0],
-                rFingers: [0, 0, 1.55, 1.55], rSpread: 0.2, rThumb: [0.85, 0.2],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.04, 0, 0], motion: "ARM_FORWARD_REACH"
-            }},
-            TSL_ME: {{
-                rShoulder: [-0.88, 0.68, -0.25], rElbow: [-1.92, 0.05, 0], rWrist: [0.9, 1.35, 0],
-                rFingers: [0, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [0.85, 0.2],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.05, 0, 0], motion: "TAP_CHEST"
-            }},
-            TSL_YOU: {{
-                rShoulder: [-1.15, 0.22, -0.45], rElbow: [-0.75, 0.1, 0], rWrist: [0.95, 0.6, 0],
-                rFingers: [0, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [0.85, 0.2],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0, 0, 0], motion: "ARM_FORWARD_REACH"
-            }},
-            TSL_SUMMARY: {{
-                rShoulder: [-1.05, 0.38, -0.68], rElbow: [-1.25, 0.3, 0], rWrist: [1.05, 0.65, 0],
-                rFingers: [0.3, 0.3, 0.3, 0.3], rSpread: 0.05, rThumb: [0.3, 0.5],
-                lShoulder: [-1.05, -0.38, 0.68], lElbow: [-1.25, -0.3, 0], lWrist: [1.05, -0.65, 0],
-                lFingers: [0.3, 0.3, 0.3, 0.3], lSpread: 0.05, lThumb: [0.3, 0.5],
-                head: [0.08, 0, 0], motion: "WIDE_SWEEP_IN"
-            }},
-            TSL_IMPORTANT: {{
-                rShoulder: [-1.15, 0.28, -0.62], rElbow: [-1.3, 0.2, 0], rWrist: [1.1, 0.45, 0],
-                rFingers: [0, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [-0.1, 0.9],
-                lShoulder: [-1.15, -0.28, 0.62], lElbow: [-1.3, -0.2, 0], lWrist: [1.1, -0.45, 0],
-                lFingers: [0, 1.55, 1.55, 1.55], lSpread: 0, lThumb: [-0.1, 0.9],
-                head: [0.06, 0, 0], motion: "BOTH_ARMS_LIFT"
-            }},
-            TSL_YES: {{
-                rShoulder: [-1.08, 0.28, -0.55], rElbow: [-1.3, 0.15, 0], rWrist: [1.1, 0.5, 0],
-                rFingers: [1.55, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [0.75, 0.25],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.16, 0, 0], motion: "NOD_CONFIRM"
-            }},
-            TSL_GOOD: {{
-                rShoulder: [-1.12, 0.28, -0.58], rElbow: [-1.3, 0.15, 0], rWrist: [1.1, 0.5, 0],
-                rFingers: [1.55, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [-0.2, 0.95],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0.1, 0, 0], motion: "ARM_FORWARD_REACH"
-            }},
-            TSL_NO: {{
-                rShoulder: [-1.18, 0.22, -0.62], rElbow: [-1.4, 0.15, 0], rWrist: [1.3, 0.2, 0],
-                rFingers: [0, 1.55, 1.55, 1.55], rSpread: 0, rThumb: [0.85, 0.2],
-                lShoulder: [-0.4, -0.15, 0.28], lElbow: [-1.2, -0.15, 0], lWrist: [0.35, -0.4, 0],
-                lFingers: [0.2, 0.2, 0.2, 0.2], lSpread: 0, lThumb: [0.2, 0.5],
-                head: [0, 0.18, 0], motion: "WAVE_WRIST"
-            }},
-            TSL_EXPLAIN_R: {{
-                rShoulder: [-1.08, 0.3, -0.65], rElbow: [-1.15, 0.25, 0], rWrist: [1.05, 1.15, 0],
-                rFingers: [0, 0, 0, 0], rSpread: 0.05, rThumb: [0.15, 0.65],
-                lShoulder: [-0.8, -0.3, 0.48], lElbow: [-1.25, -0.2, 0], lWrist: [0.75, -0.9, 0],
-                lFingers: [0.15, 0.15, 0.15, 0.15], lSpread: 0.02, lThumb: [0.2, 0.55],
-                head: [0.04, -0.08, 0], motion: "ALTERNATE_ARMS"
-            }},
-            TSL_EXPLAIN_L: {{
-                rShoulder: [-0.8, 0.3, -0.48], rElbow: [-1.25, 0.2, 0], rWrist: [0.75, 0.9, 0],
-                rFingers: [0.15, 0.15, 0.15, 0.15], rSpread: 0.02, rThumb: [0.2, 0.55],
-                lShoulder: [-1.08, -0.3, 0.65], lElbow: [-1.15, -0.25, 0], lWrist: [1.05, -1.15, 0],
-                lFingers: [0, 0, 0, 0], lSpread: 0.05, lThumb: [0.15, 0.65],
-                head: [0.04, 0.08, 0], motion: "ALTERNATE_ARMS"
-            }}
-        }};
-
-        let currentIndex = 0;
-        let stepTimer = 0;
-        let targetPose = TSL_POSES.IDLE;
-        let isPlaying = sequence.length > 0;
-
-        const badgeEl = document.getElementById('gesture-badge');
-        const sentEl = document.getElementById('current-sentence');
-        const tagEl = document.getElementById('gesture-tag');
-
-        function updateStepUI() {{
-            if (!sequence || sequence.length === 0) {{
-                targetPose = TSL_POSES.IDLE;
-                badgeEl.innerText = "👋 พร้อมแปลภาษามือไทย (TSL)";
-                sentEl.innerText = "มือใหญ่ชัดเจน วางตำแหน่งตรงจุดบนร่างกาย 💜";
-                tagEl.innerText = "เลือกโหมดด้านซ้ายเพื่อเริ่มแปล";
-                return;
-            }}
-            if (currentIndex >= sequence.length) {{
-                isPlaying = false;
-                targetPose = TSL_POSES.IDLE;
-                badgeEl.innerText = "✅ เสร็จสิ้นการแปลทั้งคลิป";
-                sentEl.innerText = "แปลครบทุกช่วงเวลาเรียบร้อยแล้ว";
-                tagEl.innerText = "กด '🔄 เล่นซ้ำทั้งคลิป' เพื่อทบทวนอีกครั้ง";
-                return;
-            }}
-            const item = sequence[currentIndex];
-            badgeEl.innerText = item.label;
-            sentEl.innerText = item.sentence;
-            tagEl.innerText = `⏱️ [${{item.timestamp}}] • ท่าที่ ${{currentIndex + 1}} จาก ${{sequence.length}}`;
-            targetPose = TSL_POSES[item.gesture] || TSL_POSES.TSL_EXPLAIN_R;
+        const fgs = [];
+        const ox = [-s*0.058, -s*0.019, s*0.020, s*0.058];
+        const oy = [-0.190, -0.200, -0.192, -0.172];
+        const ln = [0.148, 0.168, 0.156, 0.118];
+        const rd = [0.0185, 0.0195, 0.0182, 0.0155];
+        for(let i = 0; i < 4; i++){{
+            const r = rd[i], b = new THREE.Group();
+            b.position.set(ox[i], oy[i], 0);
+            b.add(new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 16, 16), skin));
+            const l1 = ln[i] * 0.44, l2 = ln[i] * 0.31, l3 = ln[i] * 0.25;
+            b.add(seg(r, r * 0.90, l1, false));
+            const m = new THREE.Group(); m.position.y = -l1; m.add(seg(r * 0.90, r * 0.82, l2, false));
+            const t = new THREE.Group(); t.position.y = -l2; t.add(seg(r * 0.82, r * 0.72, l3, true));
+            m.add(t); b.add(m); wr.add(b); fgs.push({{b, m, t}});
         }}
+        const tb = new THREE.Group();
+        tb.position.set(-s * 0.088, -0.118, 0.022);
+        tb.add(new THREE.Mesh(new THREE.SphereGeometry(0.022, 16, 16), skin));
+        tb.add(seg(0.022, 0.0195, 0.064, false));
+        const tt = new THREE.Group(); tt.position.y = -0.064;
+        tt.add(seg(0.0195, 0.0175, 0.052, true));
+        tb.add(tt); wr.add(tb);
+        return {{s, shd, elb, wr, fgs, tb, tt}};
+    }}
+    const rArm=makeArm(false), lArm=makeArm(true);
 
-        function replaySequence() {{
-            if (sequence.length > 0) {{
-                currentIndex = 0;
-                stepTimer = 0;
-                isPlaying = true;
-                updateStepUI();
-            }}
+    // ฟังก์ชันช่วยสร้างท่าสะกดนิ้วมือ A-Z (ยกมือขวาเด่นระดับอก)
+    const fs = (rF, rSp, rT, rW=[0,0,0]) => ({{
+        rS:[-0.96,0.0,0.40], rE:[-1.58,0,0], rW, rF, rSp, rT,
+        lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.03,0,0]
+    }});
+
+    const P={{
+        // ท่าสะกดนิ้วมือสากล ASL A-Z (อ้างอิงจากภาพที่ 3 และ 4)
+        ASL_A: fs([1.45,1.45,1.45,1.45], 0.0,  [0.15,0.75]),
+        ASL_B: fs([0,0,0,0],             0.0,  [0.85,0.20]),
+        ASL_C: fs([0.65,0.65,0.65,0.65], 0.02, [0.45,0.65]),
+        ASL_D: fs([0,1.40,1.40,1.40],    0.0,  [0.75,0.30]),
+        ASL_E: fs([1.25,1.25,1.25,1.25], 0.0,  [0.85,0.15]),
+        ASL_F: fs([1.10,0,0,0],          0.12, [0.75,0.40]),
+        ASL_G: fs([0,1.45,1.45,1.45],    0.0,  [0.25,0.65], [0,0,1.25]),
+        ASL_H: fs([0,0,1.45,1.45],       0.02, [0.75,0.25], [0,0,1.25]),
+        ASL_I: fs([1.45,1.45,1.45,0],    0.0,  [0.85,0.20]),
+        ASL_J: fs([1.45,1.45,1.45,0],    0.0,  [0.85,0.20], [0.2,0,0.45]),
+        ASL_K: fs([0,0,1.45,1.45],       0.18, [0.55,0.45]),
+        ASL_L: fs([0,1.45,1.45,1.45],    0.0,  [0.0,0.95]),
+        ASL_M: fs([1.15,1.15,1.15,1.45], 0.0,  [0.95,0.10], [0.45,0,0]),
+        ASL_N: fs([1.15,1.15,1.45,1.45], 0.0,  [0.95,0.10], [0.45,0,0]),
+        ASL_O: fs([0.95,0.95,0.95,0.95], 0.0,  [0.75,0.45]),
+        ASL_P: fs([0,0,1.45,1.45],       0.16, [0.55,0.45], [1.15,0,0]),
+        ASL_Q: fs([0,1.45,1.45,1.45],    0.0,  [0.35,0.60], [1.15,0,0]),
+        ASL_R: fs([0,0,1.45,1.45],       -0.06,[0.85,0.20]),
+        ASL_S: fs([1.48,1.48,1.48,1.48], 0.0,  [0.85,0.18]),
+        ASL_T: fs([1.45,1.45,1.45,1.45], 0.0,  [0.65,0.35]),
+        ASL_U: fs([0,0,1.45,1.45],       0.0,  [0.85,0.20]),
+        ASL_V: fs([0,0,1.45,1.45],       0.22, [0.85,0.20]),
+        ASL_W: fs([0,0,0,1.45],          0.20, [0.85,0.20]),
+        ASL_X: fs([0.85,1.45,1.45,1.45], 0.0,  [0.85,0.20]),
+        ASL_Y: fs([1.45,1.45,1.45,0],    0.0,  [0.0,0.95]),
+        ASL_Z: fs([0,1.45,1.45,1.45],    0.0,  [0.85,0.20], [0,0,0.35]),
+
+        // ท่าคำศัพท์ทั่วไป
+        IDLE:          {{rS:[-0.25,0.0,0.34], rE:[-1.30,0,0],        rW:[0,0,0],         rF:[0.18,0.22,0.25,0.28], rSp:0.03, rT:[0.2,0.55],  lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.18,0.22,0.25,0.28], lSp:0.03, lT:[0.2,0.55],  h:[0,0,0]}},
+        HELLO:         {{rS:[-1.25,0.0,0.55], rE:[-1.85,0,0],        rW:[0,0,0],         rF:[0,0,0,0],             rSp:0.04, rT:[0.15,0.60], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.03, lT:[0.2,0.55],  h:[0.03,0,-0.04]}},
+        THANK:         {{rS:[-0.95,0.0,0.28], rE:[-1.62,0,0],        rW:[0.25,0,0],      rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.45], lS:[-0.95,0.0,-0.28], lE:[-1.62,0,0], lW:[0.25,0,0],  lF:[0,0,0,0],             lSp:0.0,  lT:[0.15,0.45], h:[0.10,0,0]}},
+        LOVE:          {{rS:[-0.82,0.0,0.22], rE:[-1.78,0,0],        rW:[0.0,0,0],       rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.45], lS:[-0.82,0.0,-0.22], lE:[-1.78,0,0], lW:[0.0,0,0],   lF:[0,0,0,0],             lSp:0.0,  lT:[0.15,0.45], h:[0.04,0,-0.04]}},
+        GLAD:          {{rS:[-0.82,0.0,0.34], rE:[-1.55,0,0],        rW:[0,0,0],         rF:[1.45,1.45,1.45,1.45], rSp:0.0,  rT:[0.0,0.9],   lS:[-0.82,0.0,-0.34], lE:[-1.55,0,0], lW:[0,0,0],     lF:[1.45,1.45,1.45,1.45], lSp:0.0,  lT:[0.0,0.9],   h:[0.04,0,0]}},
+        SICK:          {{rS:[-1.28,0.0,0.42], rE:[-1.85,0,0],        rW:[0.2,0,0],       rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.45], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.02, lT:[0.2,0.55],  h:[0.12,0,0.06]}},
+        SMART:         {{rS:[-1.18,0.0,0.42], rE:[-1.80,0,0],        rW:[0,0,0],         rF:[0,1.45,1.45,1.45],    rSp:0.0,  rT:[0.0,0.9],   lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.02, lT:[0.2,0.55],  h:[0.04,0,0]}},
+        OK:            fs([0.95,0,0,0], 0.10, [0.85,0.45]),
+        HURT_LITTLE:   fs([0.45,1.45,1.45,1.45], 0.0, [0.45,0.60]),
+        WANT_TALK:     fs([0.15,0.15,0.15,0.15], 0.0, [0.15,0.75]),
+        RINSE:         fs([0,1.45,1.45,1.45], 0.0, [0.85,0.2]),
+        CHANGE:        {{rS:[-0.78,0.0,0.32], rE:[-1.52,0,0],        rW:[0.2,0,0],       rF:[1.45,1.45,1.45,1.45], rSp:0.0,  rT:[0.8,0.2],   lS:[-0.78,0.0,-0.32], lE:[-1.52,0,0], lW:[0.2,0,0],   lF:[1.45,1.45,1.45,1.45], lSp:0.0,  lT:[0.8,0.2],   h:[0.04,0,0]}},
+        WATER:         fs([0,0,0,1.45], 0.18, [0.85,0.2]),
+        YES:           {{rS:[-0.85,0.0,0.42], rE:[-1.50,0,0],        rW:[0.35,0,0],      rF:[1.45,1.45,1.45,1.45], rSp:0.0,  rT:[0.85,0.2],  lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.02, lT:[0.2,0.55],  h:[0.12,0,0]}},
+        NO:            {{rS:[-0.78,0.0,0.22], rE:[-1.42,0,0],        rW:[0.0,0.0,0.0],   rF:[0.35,0.35,1.45,1.45], rSp:0.04, rT:[0.85,0.45], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.02, lT:[0.2,0.55],  h:[0,0.14,0]}},
+        HELP:          {{rS:[-0.78,0.0,0.32], rE:[-1.45,0,0],        rW:[0,0,0],         rF:[1.45,1.45,1.45,1.45], rSp:0.0,  rT:[0.0,0.9],   lS:[-0.62,0.0,-0.32], lE:[-1.38,0,0], lW:[0.45,0,0],  lF:[0,0,0,0],             lSp:0.0,  lT:[0.2,0.5],   h:[0.04,0,0]}},
+        SORRY:         {{rS:[-0.75,0.0,0.22], rE:[-1.78,0,0],        rW:[0,0,0],         rF:[1.45,1.45,1.45,1.45], rSp:0.0,  rT:[0.8,0.2],   lS:[-0.62,0.0,-0.28], lE:[-1.42,0,0], lW:[0.45,0,0],  lF:[0,0,0,0],             lSp:0.0,  lT:[0.15,0.5],  h:[0.14,0,0]}},
+        STOP:          {{rS:[-0.85,0.0,0.26], rE:[-1.50,0,0],        rW:[0,0,-0.45],     rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.5],  lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.02, lT:[0.2,0.55],  h:[0,0,0]}},
+        EAT:           {{rS:[-0.98,0.0,0.22], rE:[-1.82,0,0],        rW:[0.25,0,0],      rF:[0.7,0.7,0.7,0.7],     rSp:0.0,  rT:[0.7,0.4],   lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.02, lT:[0.2,0.55],  h:[0.06,0,0]}},
+        DRINK:         {{rS:[-1.04,0.0,0.24], rE:[-1.74,0,0],        rW:[-0.35,0,0],     rF:[0.6,0.6,0.6,0.6],     rSp:0.0,  rT:[0.4,0.6],   lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.02, lT:[0.2,0.55],  h:[-0.08,0,0]}},
+        HUNGRY:        fs([0.5,1.4,1.4,1.4], 0.0, [0.5,0.6]),
+        GOOD_LUCK:     fs([0.95,0,0,0], 0.10, [0.85,0.45]),
+        SAD:           fs([1.45,1.45,1.45,1.45], 0.0, [0.8,0.2]),
+        NUM_1:         fs([0,1.45,1.45,1.45], 0.0, [0.85,0.2]),
+        NUM_2:         fs([0,0,1.45,1.45], 0.20, [0.85,0.2]),
+        NUM_3:         fs([0,0,1.45,1.45], 0.20, [-0.1,0.85]),
+        NUM_4:         fs([0,0,0,0], 0.16, [0.95,0.15]),
+        NUM_5:         fs([0,0,0,0], 0.20, [-0.1,0.85]),
+        EXPLAIN:       {{rS:[-0.78,0.0,0.40], rE:[-1.42,0,0],        rW:[0,0,0],         rF:[0,0,0,0],             rSp:0.08, rT:[0.15,0.6],  lS:[-0.68,0.0,-0.40], lE:[-1.38,0,0], lW:[0,0,0],     lF:[0.1,0.1,0.1,0.1],     lSp:0.06, lT:[0.2,0.55],  h:[0.03,0.04,0]}}
+    }};
+
+    let dr=false,px=0,py=0,ry=0,rx=0.05,paused=false,idx=0,se=0,clk=0,lt=performance.now();
+    el.addEventListener('mousedown',e=>{{dr=true;px=e.clientX;py=e.clientY;}});
+    window.addEventListener('mouseup',()=>dr=false);
+    window.addEventListener('mousemove',e=>{{if(!dr)return;ry+=(e.clientX-px)*0.008;rx=Math.max(-0.25,Math.min(0.45,rx+(e.clientY-py)*0.006));px=e.clientX;py=e.clientY;}});
+    function rc(){{ry=0;rx=0.05;}}
+    function tp(){{paused=!paused;document.getElementById('pb').innerText=paused?'▶️ ต่อ':'⏸️ พัก';}}
+    function rp(){{idx=0;se=0;paused=false;document.getElementById('pb').innerText='⏸️ พัก';}}
+    const lerp=(a,b,t)=>a+(b-a)*t, lArr=(a,b,t)=>a.map((v,i)=>lerp(v,b[i],t));
+
+    function apply(a, s, e, w, f, sp, th){{
+        a.shd.rotation.set(s[0], s[1], s[2]);
+        a.elb.rotation.set(e[0], e[1], e[2]);
+        a.wr.rotation.set(w[0], w[1], w[2]);
+        const sm = [-1.4, -0.45, 0.45, 1.4];
+        for(let i = 0; i < 4; i++){{
+            const curl = Math.max(0, Math.min(1.5, f[i]));
+            a.fgs[i].b.rotation.x = curl * 0.85;
+            a.fgs[i].b.rotation.z = a.s * sm[i] * sp;
+            a.fgs[i].m.rotation.x = curl * 0.95;
+            a.fgs[i].t.rotation.x = curl * 0.52;
         }}
+        a.tb.rotation.set(th[0] * 0.55, -a.s * 0.28, -a.s * th[1]);
+        a.tt.rotation.x = th[0] * 0.65;
+    }}
 
-        let isDragging = false, prevX = 0, rotY = 0;
-        container.addEventListener('mousedown', (e) => {{ isDragging = true; prevX = e.clientX; }});
-        window.addEventListener('mouseup', () => {{ isDragging = false; }});
-        window.addEventListener('mousemove', (e) => {{
-            if (!isDragging) return;
-            rotY += (e.clientX - prevX) * 0.01;
-            prevX = e.clientX;
-        }});
-
-        function resetCamera() {{ rotY = 0; }}
-        function lerp(a, b, t) {{ return a + (b - a) * t; }}
-        function lerpVec3(obj, arr, t) {{
-            obj.x = lerp(obj.x, arr[0], t);
-            obj.y = lerp(obj.y, arr[1], t);
-            obj.z = lerp(obj.z, arr[2], t);
+    function anim(now){{
+        requestAnimationFrame(anim);
+        const dt=(now-lt)/1000; lt=now;
+        let pose=P.IDLE;
+        let it=null;
+        if(seq && seq.length){{
+            it=seq[idx]; pose=P[it.gesture]||P.EXPLAIN;
+            document.getElementById('gp').innerText='ลำดับท่า: '+it.gloss_chain;
+            document.getElementById('st').innerText=it.sentence;
+            document.getElementById('at').innerText='['+it.timestamp+'] '+it.active_gloss+' ('+(idx+1)+'/'+seq.length+')';
+            if(!paused){{se+=dt*spd;if(se>=it.duration){{se=0;idx=(idx+1)%seq.length;}}}}
         }}
+        if(!paused) clk+=dt*2.4*spd;
+        const t=Math.min(1,dt*6.0);
+        const rS=lArr([rArm.shd.rotation.x,rArm.shd.rotation.y,rArm.shd.rotation.z],pose.rS,t);
+        const rE=lArr([rArm.elb.rotation.x,rArm.elb.rotation.y,rArm.elb.rotation.z],pose.rE,t);
+        const rW=lArr([rArm.wr.rotation.x,rArm.wr.rotation.y,rArm.wr.rotation.z],pose.rW,t);
+        const lS=lArr([lArm.shd.rotation.x,lArm.shd.rotation.y,lArm.shd.rotation.z],pose.lS,t);
+        const lE=lArr([lArm.elb.rotation.x,lArm.elb.rotation.y,lArm.elb.rotation.z],pose.lE,t);
+        const lW=lArr([lArm.wr.rotation.x,lArm.wr.rotation.y,lArm.wr.rotation.z],pose.lW,t);
+        if(it && it.gesture === "HELLO"){{ rW[2]+=Math.sin(clk*1.4)*0.08; }}
+        else {{ const b=Math.sin(clk*0.6)*0.01; rS[0]+=b; lS[0]+=b; }}
+        apply(rArm,rS,rE,rW,lArr(rArm.fgs.map(f=>f.b.rotation.x/0.85),pose.rF,t),pose.rSp,pose.rT);
+        apply(lArm,lS,lE,lW,lArr(lArm.fgs.map(f=>f.b.rotation.x/0.85),pose.lF,t),pose.lSp,pose.lT);
+        hd.rotation.x=lerp(hd.rotation.x,pose.h[0],t); hd.rotation.y=lerp(hd.rotation.y,pose.h[1],t); hd.rotation.z=lerp(hd.rotation.z,pose.h[2],t);
+        mth.scale.y=lerp(mth.scale.y,0.44+(paused?0:Math.abs(Math.sin(clk*2.0))*0.18),t);
+        av.rotation.y=ry; av.rotation.x=rx; ren.render(scene,cam);
+    }}
+    anim(performance.now());
+    </script></body></html>"""
+    components.html(html, height=400)
 
-        updateStepUI();
-        const clock = new THREE.Clock();
+# ------------------------------------------------------------------
+# 4. หน้าเว็บหลัก (UI)
+# ------------------------------------------------------------------
+st.markdown('<div class="topbar"><h1>🤟 ED-PULSE — ล่ามภาษามือสากล 3D (International Sign)</h1><p>แปลเสียงพูด วิดีโอ YouTube หรือข้อความภาษาไทย เป็นท่าภาษามือพร้อมระบบสะกดนิ้วมือ (ไทย/อังกฤษ) อัตโนมัติ</p></div>', unsafe_allow_html=True)
 
-        function animate() {{
-            requestAnimationFrame(animate);
-            const dt = clock.getDelta();
-            const elapsed = clock.getElapsedTime();
+if "segments" not in st.session_state:
+    st.session_state.segments = [
+        ("00:00 - 00:05", "สวัสดี LOVE"),
+        ("00:05 - 00:10", "EDPULSE ขอบคุณครับ")
+    ]
+if "status_msg" not in st.session_state:
+    st.session_state.status_msg = "พร้อมใช้งาน — เพิ่มระบบสะกดนิ้วมือจริง A-Z และพยัญชนะไทยตามภาพอ้างอิงแล้วครับ"
 
-            if (isPlaying && sequence.length > 0) {{
-                const currentDur = (sequence[currentIndex].duration || 1.3) / speedMult;
-                stepTimer += dt;
-                if (stepTimer >= currentDur) {{
-                    stepTimer = 0;
-                    currentIndex++;
-                    updateStepUI();
-                }}
-            }}
+col_l, col_r = st.columns([1.05, 1.15], gap="medium")
+with col_l:
+    st.markdown('<div class="panel-card"><div class="panel-title">📥 1. เลือกแหล่งข้อมูลเสียงหรือข้อความ</div>', unsafe_allow_html=True)
+    t1, t2, t3, t4 = st.tabs(["✍️ พิมพ์ข้อความ", "📁 อัปโหลดไฟล์", "▶️ YouTube", "🎙️ อัดเสียงสด"])
 
-            const smooth = Math.min(1, dt * 13.0);
-            const m = targetPose.motion || "STATIC_BREATHE";
-            const tCycle = elapsed * 6.5 * speedMult;
+    with t1:
+        ut = st.text_area("พิมพ์ประโยคภาษาไทย หรือคำภาษาอังกฤษ (ระบบจะสะกดนิ้วมือให้อัตโนมัติถ้าไม่มีในพจนานุกรม)", "สวัสดี LOVE สมชาย", height=100)
+        if st.button("🤟 แปลเป็นภาษามือสากล", use_container_width=True):
+            lines = [s.strip() for s in sent_tokenize(ut) if s.strip()] or [ut.strip()]
+            segs, ct = [], 0.0
+            for ln in lines:
+                d = max(3.0, len(ln) * 0.12)
+                segs.append((f"{format_sec(ct)} - {format_sec(ct + d)}", ln))
+                ct += d
+            st.session_state.segments = segs
+            st.session_state.status_msg = f"✅ แปลข้อความเรียบร้อย ({len(segs)} ประโยค)"
+            st.rerun()
 
-            lerpVec3(rightArm.shoulder.rotation, targetPose.rShoulder, smooth);
-            lerpVec3(rightArm.elbow.rotation, targetPose.rElbow, smooth);
-            lerpVec3(rightArm.wrist.rotation, targetPose.rWrist, smooth);
+    with t2:
+        if not has_ffmpeg():
+            st.warning("⚠️ เครื่องนี้ยังไม่มี FFmpeg สำหรับแปลงไฟล์เสียง/วิดีโอ")
+        up = st.file_uploader("รองรับ MP4, MOV, MKV, MP3, WAV, M4A, OGG", type=["mp4", "mov", "mkv", "mp3", "wav", "m4a", "ogg"])
+        ms = st.selectbox("โมเดลถอดเสียง Whisper", ["base", "small"], index=1, key="up_model")
+        if up and st.button("🚀 ถอดเสียงจากไฟล์และแปล", use_container_width=True):
+            ext = os.path.splitext(up.name)[1] or ".mp4"
+            tp = os.path.join(tempfile.gettempdir(), f"ed_up_{uuid.uuid4().hex}{ext}")
+            pb = st.progress(0.05)
+            try:
+                with open(tp, "wb") as f:
+                    f.write(up.getbuffer())
+                st.session_state.segments = transcribe_full(tp, ms, pb)
+                pb.empty()
+                st.session_state.status_msg = f"✅ ถอดเสียงจาก '{up.name}' สำเร็จ"
+                st.rerun()
+            except Exception as e:
+                pb.empty()
+                st.error(f"เกิดข้อผิดพลาด: {e}")
+            finally:
+                if os.path.exists(tp):
+                    try: os.remove(tp)
+                    except Exception: pass
 
-            const spreadOffsets = [-1.5, -0.5, 0.5, 1.5];
-            for (let i = 0; i < 4; i++) {{
-                const bend = targetPose.rFingers[i];
-                rightArm.fingers[i].base.rotation.x = lerp(rightArm.fingers[i].base.rotation.x, bend, smooth);
-                rightArm.fingers[i].mid.rotation.x = lerp(rightArm.fingers[i].mid.rotation.x, bend * 0.92, smooth);
-                rightArm.fingers[i].tip.rotation.x = lerp(rightArm.fingers[i].tip.rotation.x, bend * 0.78, smooth);
-                rightArm.fingers[i].base.rotation.z = lerp(rightArm.fingers[i].base.rotation.z, spreadOffsets[i] * (targetPose.rSpread || 0), smooth);
-            }}
-            rightArm.thumbBase.rotation.x = lerp(rightArm.thumbBase.rotation.x, targetPose.rThumb ? targetPose.rThumb[0] : 0.2, smooth);
-            rightArm.thumbBase.rotation.z = lerp(rightArm.thumbBase.rotation.z, -(targetPose.rThumb ? targetPose.rThumb[1] : 0.55), smooth);
-            rightArm.thumbTip.rotation.x = lerp(rightArm.thumbTip.rotation.x, (targetPose.rThumb ? targetPose.rThumb[0] : 0.2) * 0.85, smooth);
-
-            lerpVec3(leftArm.shoulder.rotation, targetPose.lShoulder, smooth);
-            lerpVec3(leftArm.elbow.rotation, targetPose.lElbow, smooth);
-            lerpVec3(leftArm.wrist.rotation, targetPose.lWrist, smooth);
-
-            for (let i = 0; i < 4; i++) {{
-                const bend = targetPose.lFingers[i];
-                leftArm.fingers[i].base.rotation.x = lerp(leftArm.fingers[i].base.rotation.x, bend, smooth);
-                leftArm.fingers[i].mid.rotation.x = lerp(leftArm.fingers[i].mid.rotation.x, bend * 0.92, smooth);
-                leftArm.fingers[i].tip.rotation.x = lerp(leftArm.fingers[i].tip.rotation.x, bend * 0.78, smooth);
-                leftArm.fingers[i].base.rotation.z = lerp(leftArm.fingers[i].base.rotation.z, spreadOffsets[i] * (targetPose.lSpread || 0), smooth);
-            }}
-            leftArm.thumbBase.rotation.x = lerp(leftArm.thumbBase.rotation.x, targetPose.lThumb ? targetPose.lThumb[0] : 0.2, smooth);
-            leftArm.thumbBase.rotation.z = lerp(leftArm.thumbBase.rotation.z, (targetPose.lThumb ? targetPose.lThumb[1] : 0.55), smooth);
-            leftArm.thumbTip.rotation.x = lerp(leftArm.thumbTip.rotation.x, (targetPose.lThumb ? targetPose.lThumb[0] : 0.2) * 0.85, smooth);
-
-            lerpVec3(headGroup.rotation, targetPose.head, smooth);
-
-            if (m === "WAVE_WRIST") {{
-                rightArm.wrist.rotation.z += Math.sin(tCycle) * 0.22;
-                headGroup.rotation.y += Math.sin(tCycle) * 0.06;
-            }} else if (m === "THANK_FORWARD") {{
-                const reach = (Math.sin(tCycle * 0.8) + 1) * 0.24;
-                rightArm.shoulder.rotation.x -= reach * 0.4;
-                rightArm.elbow.rotation.x += reach * 0.9;
-            }} else if (m === "WIDE_SWEEP_IN") {{
-                const sweep = Math.sin(tCycle * 0.8) * 0.24;
-                rightArm.shoulder.rotation.y += sweep;
-                leftArm.shoulder.rotation.y -= sweep;
-            }} else if (m === "ARM_FORWARD_REACH") {{
-                const reach = (Math.sin(tCycle * 0.85) + 1) * 0.22;
-                rightArm.shoulder.rotation.x -= reach * 0.5;
-                rightArm.elbow.rotation.x += reach * 0.85;
-            }} else if (m === "BOTH_ARMS_REACH") {{
-                const reach = (Math.sin(tCycle * 0.85) + 1) * 0.22;
-                rightArm.shoulder.rotation.x -= reach * 0.45;
-                leftArm.shoulder.rotation.x -= reach * 0.45;
-                rightArm.elbow.rotation.x += reach * 0.8;
-                leftArm.elbow.rotation.x += reach * 0.8;
-            }} else if (m === "BOTH_ARMS_LIFT") {{
-                const lift = (Math.sin(tCycle * 0.85) + 1) * 0.16;
-                rightArm.shoulder.rotation.x -= lift;
-                leftArm.shoulder.rotation.x -= lift;
-            }} else if (m === "BOOK_OPEN_WIDE") {{
-                const openVal = (Math.sin(tCycle * 0.75) + 1) * 0.22;
-                rightArm.shoulder.rotation.y -= openVal * 0.5;
-                leftArm.shoulder.rotation.y += openVal * 0.5;
-                rightArm.wrist.rotation.y += openVal * 0.75;
-                leftArm.wrist.rotation.y -= openVal * 0.75;
-            }} else if (m === "ARM_CIRCLE_CHEST") {{
-                rightArm.shoulder.rotation.x += Math.sin(tCycle) * 0.12;
-                rightArm.shoulder.rotation.y += Math.cos(tCycle) * 0.14;
-            }} else if (m === "HUG_PULSE") {{
-                const hug = Math.abs(Math.sin(tCycle * 0.75)) * 0.12;
-                rightArm.elbow.rotation.x -= hug;
-                leftArm.elbow.rotation.x -= hug;
-            }} else if (m === "NOD_CONFIRM") {{
-                rightArm.wrist.rotation.x += Math.sin(tCycle) * 0.18;
-                headGroup.rotation.x += Math.sin(tCycle) * 0.1;
-            }} else if (m === "TAP_CHEST" || m === "TAP_HEAD") {{
-                const tap = Math.abs(Math.sin(tCycle)) * 0.16;
-                rightArm.elbow.rotation.x -= tap;
-            }} else if (m === "ALTERNATE_ARMS") {{
-                const alt = Math.sin(tCycle) * 0.22;
-                rightArm.shoulder.rotation.x -= alt * 0.6;
-                leftArm.shoulder.rotation.x += alt * 0.6;
-                rightArm.elbow.rotation.x += alt * 0.5;
-                leftArm.elbow.rotation.x -= alt * 0.5;
-            }}
-
-            torso.rotation.z = Math.sin(elapsed * 1.8) * 0.025;
-            torso.position.y = 0.95 + Math.sin(elapsed * 2.2) * 0.008;
-            avatar.rotation.y = lerp(avatar.rotation.y, rotY, smooth);
-            renderer.render(scene, camera);
-        }}
-
-        animate();
-        window.addEventListener('resize', () => {{
-            camera.aspect = container.clientWidth / container.clientHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(container.clientWidth, container.clientHeight);
-        }});
-    </script>
-    </body>
-    </html>
-    """
-    components.html(html_code, height=620)
-
-st.markdown("""
-<div class="hero-header">
-    <h1>💜 ED-PULSE | ล่ามภาษามือไทยมาตรฐาน (TSL) ครบทุกนาที</h1>
-    <p>ถอดเสียงครบทุกวินาทีตั้งแต่ 00:00 จนจบคลิป • โมเดลภาษาไทยแม่นยำขึ้น • ท่าภาษามือชัดเจน</p>
-</div>
-""", unsafe_allow_html=True)
-
-default_segments = [
-    ("00:00 - 00:04", "สวัสดีครับ ยินดีต้อนรับทุกคนเข้าสู่บทเรียนออนไลน์ของเรา"),
-    ("00:04 - 00:09", "ฉันจะช่วยสอนและอธิบายเนื้อหาสำคัญเพื่อให้คุณเข้าใจง่ายขึ้น"),
-    ("00:09 - 00:14", "สามารถตั้งใจดูและฟังบทเรียนพร้อมสรุปใจความสำคัญด้านล่างได้ทันที"),
-    ("00:14 - 00:18", "หากมีคำถามสามารถสอบถามได้ตลอดเวลา ขอบคุณครับ")
-]
-
-if "ep_segments" not in st.session_state:
-    st.session_state.ep_segments = default_segments
-if "ep_sequence" not in st.session_state:
-    st.session_state.ep_sequence = build_tsl_sequence(default_segments)
-
-col_left, col_right = st.columns([1.05, 1.15], gap="large")
-
-with col_left:
-    st.markdown('<div class="glass-card">', unsafe_allow_html=True)
-    tab_yt, tab_mic, tab_file, tab_text = st.tabs([
-        "📺 ลิงก์ YouTube",
-        "🎙️ อัดเสียงสด",
-        "📁 อัปโหลดไฟล์วิดีโอ/เสียง",
-        "💬 พิมพ์ข้อความ"
-    ])
-
-    with tab_yt:
-        yt_url = st.text_input("วางลิงก์วิดีโอ YouTube:", placeholder="https://youtu.be/...")
-        if st.button("▶️ ดึงข้อมูลเต็มคลิปจาก YouTube", use_container_width=True):
-            if not yt_url.strip():
+    with t3:
+        yt = st.text_input("วางลิงก์ YouTube (รองรับ watch?v=, youtu.be, shorts)", placeholder="https://youtu.be/...")
+        if st.button("🎬 ดึงคำบรรยาย / ถอดเสียง YouTube", use_container_width=True):
+            if yt.strip():
+                pb = st.progress(0.1)
+                try:
+                    segs, msg = process_youtube(yt.strip(), "small", pb)
+                    pb.empty()
+                    st.session_state.segments = segs
+                    st.session_state.status_msg = f"✅ {msg}"
+                    st.rerun()
+                except Exception as e:
+                    pb.empty()
+                    st.error(f"ดึงคลิป YouTube ไม่สำเร็จ: {e}")
+            else:
                 st.warning("กรุณาวางลิงก์ YouTube ก่อนครับ")
-            else:
-                pbar = st.progress(0.05, text="กำลังเชื่อมต่อและดึงข้อมูลจาก YouTube...")
-                try:
-                    segs, info_msg = process_youtube_full(yt_url, model_size="small", progress_bar=pbar)
-                    pbar.progress(1.0, text="เสร็จสมบูรณ์!")
-                    st.session_state.ep_segments = segs
-                    st.session_state.ep_sequence = build_tsl_sequence(segs)
-                    st.success(info_msg)
-                except Exception as e:
-                    pbar.empty()
-                    st.error(f"เกิดข้อผิดพลาด: {e}")
-                    vid_preview = extract_youtube_id(yt_url)
-                    if vid_preview:
-                        st.video(f"https://www.youtube.com/watch?v={vid_preview}")
 
-    with tab_mic:
-        st.caption("กดปุ่มไมโครโฟนด้านล่างเพื่อบันทึกเสียงพูดหรือเสียงจากลำโพง:")
-        audio_rec = st.audio_input("บันทึกเสียงสด")
-        if audio_rec is not None:
-            if st.button("🎧 ถอดเสียงที่อัดและแปลภาษามือ", use_container_width=True):
-                pbar = st.progress(0.1, text="กำลังถอดเสียงภาษาไทย...")
-                try:
-                    temp_path = os.path.join(tempfile.gettempdir(), "recorded_live_clip.wav")
-                    with open(temp_path, "wb") as f:
-                        f.write(audio_rec.getbuffer())
-                    segs, total_dur = transcribe_media_full(temp_path, model_size="small", progress_bar=pbar)
-                    pbar.progress(1.0, text="เสร็จสมบูรณ์!")
-                    st.session_state.ep_segments = segs
-                    st.session_state.ep_sequence = build_tsl_sequence(segs)
-                    st.success(f"ถอดเสียงครบ {format_seconds(total_dur)} สำเร็จ ({len(segs)} ช่วงเวลา)")
-                except Exception as e:
-                    pbar.empty()
-                    st.error(f"เกิดข้อผิดพลาด: {e}")
-
-    with tab_file:
-        uploaded_file = st.file_uploader(
-            "เลือกไฟล์วิดีโอหรือไฟล์เสียง (MP4, MOV, MKV, MP3, WAV, M4A):",
-            type=["mp4", "mov", "mkv", "mp3", "wav", "m4a"]
-        )
-        if uploaded_file is not None:
-            st.caption(f"ไฟล์ที่เลือก: {uploaded_file.name}")
-            if st.button("📂 ถอดเสียงเต็มทั้งไฟล์ตั้งแต่ 00:00 จนจบคลิป", use_container_width=True):
-                pbar = st.progress(0.05, text="กำลังเตรียมไฟล์และเช็กความยาวทั้งหมด...")
-                try:
-                    safe_name = re.sub(r'[^A-Za-z0-9._-]', '_', uploaded_file.name)
-                    temp_path = os.path.join(tempfile.gettempdir(), safe_name)
-                    with open(temp_path, "wb") as f:
-                        f.write(uploaded_file.getbuffer())
-                    segs, total_dur = transcribe_media_full(temp_path, model_size="small", progress_bar=pbar)
-                    pbar.progress(1.0, text="ถอดเสียงครบทุกนาทีเรียบร้อย!")
-                    st.session_state.ep_segments = segs
-                    st.session_state.ep_sequence = build_tsl_sequence(segs)
-                    st.success(f"✅ ถอดเสียงครบทั้งคลิป ({format_seconds(total_dur)}) สำเร็จทั้งหมด {len(segs)} ช่วงเวลา!")
-                except Exception as e:
-                    pbar.empty()
-                    st.error(f"เกิดข้อผิดพลาด: {e}")
-
-    with tab_text:
-        raw_input = st.text_area(
-            "พิมพ์หรือวางข้อความภาษาไทย (1 บรรทัดต่อ 1 ช่วงประโยค):",
-            value="\n".join([s[1] for s in st.session_state.ep_segments]),
-            height=110
-        )
-        if st.button("💜 แปลข้อความเป็นภาษามือทันที", use_container_width=True):
-            lines = [line.strip() for line in raw_input.splitlines() if line.strip()]
-            if not lines:
-                st.warning("กรุณาพิมพ์ข้อความภาษาไทยก่อนครับ")
-            else:
-                segs = [(f"{format_seconds(i*4)} - {format_seconds((i+1)*4)}", line) for i, line in enumerate(lines)]
-                st.session_state.ep_segments = segs
-                st.session_state.ep_sequence = build_tsl_sequence(segs)
-                st.success(f"แปลข้อความเป็นภาษามือสำเร็จ ({len(segs)} ประโยค)")
+    with t4:
+        if not has_ffmpeg():
+            st.warning("⚠️ เครื่องนี้ยังไม่มี FFmpeg สำหรับประมวลผลเสียงไมโครโฟน")
+        au = st.audio_input("กดไมโครโฟนเพื่อพูดภาษาไทย แล้วกดหยุด")
+        if au and st.button("🗣️ แปลงเสียงพูดสดเป็นภาษามือ", use_container_width=True):
+            mp = os.path.join(tempfile.gettempdir(), f"ed_mic_{uuid.uuid4().hex}.wav")
+            pb = st.progress(0.05)
+            try:
+                with open(mp, "wb") as f:
+                    f.write(au.getbuffer())
+                st.session_state.segments = transcribe_full(mp, "small", pb)
+                pb.empty()
+                st.session_state.status_msg = "✅ แปลจากเสียงพูดสดสำเร็จ"
+                st.rerun()
+            except Exception as e:
+                pb.empty()
+                st.error(f"แปลงเสียงพูดสดไม่สำเร็จ: {e}")
+            finally:
+                if os.path.exists(mp):
+                    try: os.remove(mp)
+                    except Exception: pass
 
     st.markdown('</div>', unsafe_allow_html=True)
 
-    st.markdown('<div class="glass-card">', unsafe_allow_html=True)
-    end_ts = st.session_state.ep_segments[-1][0].split(" - ")[-1] if st.session_state.ep_segments else "00:00"
-    st.subheader(f"💬 ซับไทยเต็มทั้งคลิป ({len(st.session_state.ep_segments)} ช่วงเวลา • จบที่ {end_ts})")
-    subs_html = "".join([
-        f'<div style="margin-bottom:6px;"><span class="ts-badge">{ts}</span>{txt}</div>'
-        for ts, txt in st.session_state.ep_segments
-    ])
-    st.markdown(f'<div class="subtitle-scroll">{subs_html}</div>', unsafe_allow_html=True)
+    ftxt = " ".join(t for _, t in st.session_state.segments)
+    pts, kws = summarize_content(ftxt)
+    st.markdown('<div class="panel-card"><div class="panel-title">📝 2. คำบรรยายและสรุปใจความสำคัญ</div>', unsafe_allow_html=True)
+    st.caption(st.session_state.status_msg)
+    st.markdown(f'<div class="transcript-box">{"".join(f"<div><span class=ts-pill>{ts}</span>{t}</div>" for ts, t in st.session_state.segments)}</div>', unsafe_allow_html=True)
+    if pts:
+        st.markdown("**📌 สรุปใจความสำคัญ:**")
+        for p in pts:
+            st.markdown(f'<div class="summary-item">• {p}</div>', unsafe_allow_html=True)
+    if kws:
+        st.markdown("**🔑 คำสำคัญ:** " + "".join(f'<span class="kw-tag">{k}</span>' for k in kws), unsafe_allow_html=True)
     st.markdown('</div>', unsafe_allow_html=True)
 
-    st.markdown('<div class="glass-card">', unsafe_allow_html=True)
-    st.subheader("📝 สรุปเนื้อหาเพื่อศึกษาต่อ")
-    full_transcript_text = " ".join([s[1] for s in st.session_state.ep_segments])
-    key_points, keywords = summarize_for_study(full_transcript_text)
-
-    if key_points:
-        points_md = "\n".join([f"- **{idx}.** {pt}" for idx, pt in enumerate(key_points, 1)])
-        st.markdown(f'<div class="summary-box">{points_md}</div>', unsafe_allow_html=True)
-
-    if keywords:
-        st.markdown("**🔑 คำศัพท์สำคัญ:**")
-        kw_html = "".join([f'<span class="kw-chip">#{kw}</span>' for kw in keywords])
-        st.markdown(kw_html, unsafe_allow_html=True)
-
-    study_note_txt = (
-        "=== บันทึกสรุปเนื้อหาและซับไทย (ED-PULSE) ===\n\n"
-        "📌 สรุปใจความสำคัญ:\n" + "\n".join([f"{i}. {p}" for i, p in enumerate(key_points, 1)]) +
-        "\n\n🔑 คำศัพท์สำคัญ: " + ", ".join(keywords) +
-        "\n\n💬 ซับไทยทั้งหมด:\n" + "\n".join([f"[{ts}] {txt}" for ts, txt in st.session_state.ep_segments])
-    )
-    st.download_button(
-        label="📥 ดาวน์โหลดสรุปบทเรียน + ซับไทย (.txt)",
-        data=study_note_txt,
-        file_name="ED_PULSE_Summary.txt",
-        mime="text/plain",
-        use_container_width=True
-    )
-    st.markdown('</div>', unsafe_allow_html=True)
-
-with col_right:
-    st.markdown('<div class="glass-card">', unsafe_allow_html=True)
-    speed_mult = st.slider(
-        "⚡ ปรับความเร็วในการทำท่าภาษามือ:",
-        min_value=0.7, max_value=1.8, value=1.0, step=0.1
-    )
-    render_3d_avatar(st.session_state.ep_sequence, speed_multiplier=speed_mult)
+with col_r:
+    st.markdown('<div class="panel-card"><div class="panel-title">🤟 3. ล่ามภาษามือสากล 3D (International Sign)</div>', unsafe_allow_html=True)
+    spd = st.slider("ความเร็วท่าภาษามือ", 0.4, 1.2, 0.75, 0.05)
+    render_3d_avatar(build_sign_sequence(st.session_state.segments), speed_multiplier=spd)
+    st.caption("💡 ลองพิมพ์คำว่า `LOVE` หรือชื่อเฉพาะภาษาไทย/อังกฤษ เพื่อให้ระบบสะกดนิ้วมือทีละตัวให้ดูได้ครับ")
     st.markdown('</div>', unsafe_allow_html=True)
