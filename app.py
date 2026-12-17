@@ -35,6 +35,18 @@ def download_audio_with_ytdlp(url: str) -> str:
         "outtmpl": out_tmpl,
         "quiet": True,
         "no_warnings": True,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["android", "web"],
+            }
+        },
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/122.0.0.0 Safari/537.36"
+            )
+        },
         "postprocessors": [{
             "key": "FFmpegExtractAudio",
             "preferredcodec": "mp3",
@@ -305,11 +317,22 @@ with tab_yt:
             st.error("ลิงก์ YouTube ไม่ถูกต้อง")
         else:
             with st.spinner("กำลังดึงคำบรรยายจาก YouTube..."):
+                full_text = None
                 try:
                     transcript = YouTubeTranscriptApi.get_transcript(video_id, languages=["th", "en"])
                     full_text = " ".join([entry["text"] for entry in transcript])
-                    render_tsl_output(full_text)
                 except Exception:
+                    try:
+                        transcript_list = YouTubeTranscriptApi.list_transcripts(video_id)
+                        for t in transcript_list:
+                            full_text = " ".join([entry["text"] for entry in t.fetch()])
+                            break
+                    except Exception:
+                        pass
+
+                if full_text:
+                    render_tsl_output(full_text)
+                else:
                     st.info("ไม่พบซับอัตโนมัติ กำลังดาวน์โหลดเสียงและถอดคำด้วย Whisper...")
                     audio_path = None
                     try:
