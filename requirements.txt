@@ -3,4 +3,4 @@ pythainlp
 python-crfsuite
 faster-whisper
 youtube-transcript-api
-yt-dlp
+yt-dlp>=2025.01.01
