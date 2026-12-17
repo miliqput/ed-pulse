@@ -313,7 +313,7 @@ def build_sign_sequence(segments):
     return seq
 
 # ------------------------------------------------------------------
-# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper) & YouTube
+# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper) & YouTube (Bypass 403)
 # ------------------------------------------------------------------
 def has_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None
@@ -386,7 +386,21 @@ def process_youtube(url, model_size="small", pbar=None):
     if pbar: pbar.progress(0.4, text="คลิปนี้ไม่มีซับไทย กำลังดาวน์โหลดเสียงจาก YouTube...")
     import yt_dlp
     out_tpl = os.path.join(tempfile.gettempdir(), f"{vid}_{uuid.uuid4().hex}.%(ext)s")
-    ydl_opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "format": "bestaudio[ext=m4a]/bestaudio/best", "outtmpl": out_tpl}
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "format": "bestaudio[ext=m4a]/bestaudio/best",
+        "outtmpl": out_tpl,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["android", "ios", "web"]
+            }
+        },
+        "http_headers": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        }
+    }
     dl_path = None
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
