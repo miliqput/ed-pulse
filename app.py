@@ -1,4 +1,3 @@
-python -m streamlit run app.py
 import streamlit as st
 import streamlit.components.v1 as components
 import json, re, os, shutil, subprocess, tempfile, uuid
@@ -36,7 +35,7 @@ html, body, [class*="css"] { font-family: 'Prompt', sans-serif; }
 # 1. พจนานุกรมคำไทย -> ท่าภาษามือ (รวมครบทุกชุดจากภาพและวิดีโออ้างอิง)
 # ------------------------------------------------------------------
 SIGN_LEXICON = {
-    # ประโยคฉุกเฉิน (จากคลิป @edeafthailand)
+    # ประโยคฉุกเฉิน
     "อันตราย": ("DANGER", "อันตราย", "MODIFIER", "SHOCK"),
     "วิ่งหนี": ("RUN_AWAY", "วิ่งหนี", "ACTION", "SHOCK"),
     "เตือน": ("WARN", "เตือน", "ACTION", "EMPHASIS"),
@@ -45,7 +44,7 @@ SIGN_LEXICON = {
     "ปลอดภัย": ("SAFE", "ปลอดภัยแล้ว", "MODIFIER", "HAPPY"),
     "ตามฉันมา": ("FOLLOW_ME", "ตามฉันมา", "ACTION", "EMPHASIS"),
 
-    # คำศัพท์วัยเรียน & ชีวิตประจำวัน (จากคลิป @edeafthailand และชุดที่ 2)
+    # คำศัพท์วัยเรียน & ชีวิตประจำวัน
     "เปิดเทอม": ("NEW_TERM", "เปิดเทอม", "CONTEXT", "HAPPY"),
     "มหาวิทยาลัย": ("UNIVERSITY", "มหาวิทยาลัย", "OBJECT", "FOCUS"),
     "รับน้อง": ("FRESHMAN", "รับน้อง", "ACTION", "HAPPY"),
@@ -88,7 +87,7 @@ SIGN_LEXICON = {
     "โอเค": ("OK", "โอเค", "MODIFIER", "HAPPY"),
     "เจ็บ": ("HURT", "เจ็บ", "MODIFIER", "SAD"),
 
-    # คำศัพท์เพิ่มเติมจากภาพลายเส้น
+    # คำศัพท์ทั่วไป
     "เอกราช": ("INDEPENDENCE", "เอกราช", "OBJECT", "EMPHASIS"),
     "ข่มขี่": ("OPPRESS", "ข่มขี่", "ACTION", "DENY"),
     "สละ": ("SACRIFICE", "สละ", "ACTION", "EMPHASIS"),
@@ -221,7 +220,6 @@ SIGN_LEXICON = {
     "ห้า": ("NUM_5", "เลข 5", "OBJECT", "FOCUS"), "5": ("NUM_5", "เลข 5", "OBJECT", "FOCUS"),
 }
 
-# แมปตัวอักษรไทย -> ท่าสะกดนิ้วมือ (อ้างอิงจากแบบสะกดนิ้วมือไทย)
 THAI_CHAR_MAP = {
     "ก": "ASL_K", "ข": "ASL_K", "ค": "ASL_K", "ฆ": "ASL_K",
     "ด": "ASL_D", "ต": "ASL_T", "ถ": "ASL_T", "ท": "ASL_H", "ธ": "ASL_H",
@@ -331,7 +329,7 @@ def format_sec(sec):
 
 def transcribe_full(path, model_size="small", pbar=None):
     if not has_ffmpeg():
-        raise RuntimeError("ไม่พบโปรแกรม FFmpeg ในเครื่องนี้ กรุณาติดตั้งก่อนใช้งานครับ (Windows: winget install Gyan.FFmpeg)")
+        raise RuntimeError("ไม่พบโปรแกรม FFmpeg ในเครื่องนี้ กรุณาติดตั้งก่อนใช้งานครับ")
     wav = os.path.join(tempfile.gettempdir(), f"edpulse_{uuid.uuid4().hex}.wav")
     try:
         if pbar: pbar.progress(0.2, text="กำลังแปลงไฟล์เสียงเป็น 16kHz Mono...")
@@ -530,7 +528,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
     }});
 
     const P={{
-        // ท่าสะกดนิ้วมือ A-Z
         ASL_A: fs([1.45,1.45,1.45,1.45], 0.0,  [0.15,0.75]),
         ASL_B: fs([0,0,0,0],             0.0,  [0.85,0.20]),
         ASL_C: fs([0.65,0.65,0.65,0.65], 0.02, [0.45,0.65]),
@@ -558,7 +555,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
         ASL_Y: fs([1.45,1.45,1.45,0],    0.0,  [0.0,0.95]),
         ASL_Z: fs([0,1.45,1.45,1.45],    0.0,  [0.85,0.20], [0,0,0.35]),
 
-        // ท่าจากวิดีโออ้างอิง (@edeafthailand และชุดที่ 2)
         DANGER:     {{rS:[-0.95,0.0,0.34], rE:[-1.72,0,0], rW:[0,0,-0.25], rF:[1.45,1.45,1.45,1.45], rSp:0, rT:[0.8,0.2], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[0.04,0.06,0]}},
         RUN_AWAY:   {{rS:[-0.78,0.0,0.32], rE:[-1.48,0,0], rW:[0.2,0,0], rF:[0,1.45,1.45,1.45], rSp:0, rT:[0.85,0.2], lS:[-0.68,0.0,-0.32], lE:[-1.42,0,0], lW:[0.35,0,0], lF:[0,0,0,0], lSp:0, lT:[0.2,0.5], h:[0.06,0.04,0]}},
         WARN:       {{rS:[-1.08,0.0,0.38], rE:[-1.78,0,0], rW:[0,0,0], rF:[0,0,1.45,1.45], rSp:0.10, rT:[0.85,0.2], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[0.04,0,0]}},
@@ -576,7 +572,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
         BUSY:       {{rS:[-0.88,0.0,0.34], rE:[-1.60,0,0], rW:[0,0,0], rF:[0,0,0,0], rSp:0.02, rT:[0.15,0.5], lS:[-0.65,0.0,-0.32], lE:[-1.42,0,0], lW:[0.4,0,0], lF:[0,0,0,0], lSp:0, lT:[0.2,0.5], h:[0.03,0.05,-0.04]}},
         TALK:       {{rS:[-0.92,0.0,0.40], rE:[-1.65,0,0], rW:[0,0,0], rF:[0.3,0.3,0.3,0.3], rSp:0.05, rT:[0.4,0.5], lS:[-0.75,0.0,-0.35], lE:[-1.45,0,0], lW:[0,0,0], lF:[0,0,0,0], lSp:0, lT:[0.2,0.5], h:[0.02,-0.04,0.04]}},
 
-        // ท่าคำศัพท์ทั่วไป
         IDLE:          {{rS:[-0.25,0.0,0.34], rE:[-1.30,0,0],        rW:[0,0,0],         rF:[0.18,0.22,0.25,0.28], rSp:0.03, rT:[0.2,0.55],  lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.18,0.22,0.25,0.28], lSp:0.03, lT:[0.2,0.55],  h:[0,0,0]}},
         HELLO:         {{rS:[-1.25,0.0,0.55], rE:[-1.85,0,0],        rW:[0,0,0],         rF:[0,0,0,0],             rSp:0.04, rT:[0.15,0.60], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0],     lF:[0.2,0.2,0.2,0.2],     lSp:0.03, lT:[0.2,0.55],  h:[0.03,0,-0.04]}},
         THANK:         {{rS:[-0.95,0.0,0.28], rE:[-1.62,0,0],        rW:[0.25,0,0],      rF:[0,0,0,0],             rSp:0.0,  rT:[0.15,0.45], lS:[-0.95,0.0,-0.28], lE:[-1.62,0,0], lW:[0.25,0,0],  lF:[0,0,0,0],             lSp:0.0,  lT:[0.15,0.45], h:[0.10,0,0]}},
@@ -656,7 +651,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
 
         if(!paused) clk += dt * spd;
 
-        // ความนุ่มนวลแบบ Ease-Out: แยกความเร็วข้อต่อให้ไม่แข็งและไม่อ่อนไป
         const armT = Math.min(1, dt * 8.2);
         const fingerT = Math.min(1, dt * 11.0);
         const headT = Math.min(1, dt * 4.8);
@@ -677,13 +671,12 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.75):
         const rW = lArr([rArm.wr.rotation.x,  rArm.wr.rotation.y,  rArm.wr.rotation.z],  [pose.rW[0], pose.rW[1], pose.rW[2] + extraRW], armT);
 
         const lS = lArr([lArm.shd.rotation.x, lArm.shd.rotation.y, lArm.shd.rotation.z], [pose.lS[0] + breath * 0.8, pose.lS[1], pose.lS[2]], armT);
-        const lE = lArr([lArm.elb.rotation.x, lArm.elb.rotation.y, lArm.elb.rotation.z], [pose.lE[0], lArm.elb.rotation.y, lArm.elb.rotation.z], armT);
+        const lE = lArr([lArm.elb.rotation.x, lArm.elb.rotation.y, lArm.elb.rotation.z], [pose.lE[0], pose.lE[1], pose.lE[2]], armT);
         const lW = lArr([lArm.wr.rotation.x,  lArm.wr.rotation.y,  lArm.wr.rotation.z],  [pose.lW[0], pose.lW[1], pose.lW[2]], armT);
 
         apply(rArm, rS, rE, rW, lArr(rArm.fgs.map(f => f.b.rotation.x / 0.85), pose.rF, fingerT), pose.rSp, pose.rT);
         apply(lArm, lS, lE, lW, lArr(lArm.fgs.map(f => f.b.rotation.x / 0.85), pose.lF, fingerT), pose.lSp, pose.lT);
 
-        // Non-Manual Markers: คิ้วและศีรษะขยับรับอารมณ์
         let browY = 0.112, browRot = 0;
         if(it){{
             if(it.emotion === "QUESTION"){{ browY = 0.128; browRot = -0.14; }}
