@@ -305,7 +305,7 @@ def build_sign_sequence(segments):
     return seq
 
 # ------------------------------------------------------------------
-# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper) & YouTube
+# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper) & YouTube (CC ทุกภาษา + Error จริง)
 # ------------------------------------------------------------------
 def has_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None
@@ -361,24 +361,39 @@ def process_youtube(url, model_size="base", pbar=None):
     if not vid:
         raise ValueError("ลิงก์ YouTube ไม่ถูกต้อง กรุณาวางลิงก์เช่น https://youtu.be/... หรือ https://www.youtube.com/watch?v=...")
 
+    cc_error = None
+    # ลำดับที่ 1: ดึงคำบรรยาย (CC) จาก YouTube Transcript API
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
-        if pbar: pbar.progress(0.25, text="กำลังค้นหาคำบรรยาย (CC) จาก YouTube...")
-        api = YouTubeTranscriptApi()
-        tlist = api.list(vid) if hasattr(api, "list") else YouTubeTranscriptApi.list_transcripts(vid)
-        
+        if pbar:
+            pbar.progress(0.25, text="กำลังค้นหาคำบรรยาย (CC) จาก YouTube...")
+
         raw = None
-        for lang in [['th'], ['en']]:
-            try:
-                raw = tlist.find_transcript(lang).fetch()
-                break
-            except Exception:
+        api = YouTubeTranscriptApi()
+
+        # รองรับ youtube-transcript-api เวอร์ชันใหม่ (>=1.0) และเก่า
+        if hasattr(api, "list"):
+            tlist = api.list(vid)
+            for finder in (
+                lambda: tlist.find_manually_created_transcript(['th']),
+                lambda: tlist.find_generated_transcript(['th']),
+                lambda: tlist.find_transcript(['th', 'en']),
+            ):
                 try:
-                    t = tlist.find_generated_transcript(lang)
-                    raw = t.translate('th').fetch() if lang == ['en'] else t.fetch()
+                    t = finder()
+                    raw = t.translate('th').fetch() if getattr(t, "language_code", "th") != "th" and getattr(t, "is_translatable", False) else t.fetch()
                     break
                 except Exception:
                     continue
+            if not raw:
+                for t in tlist:
+                    try:
+                        raw = t.translate('th').fetch() if getattr(t, "is_translatable", False) and getattr(t, "language_code", "") != "th" else t.fetch()
+                        break
+                    except Exception:
+                        continue
+        else:
+            raw = YouTubeTranscriptApi.get_transcript(vid, languages=['th', 'en'])
 
         if raw:
             segs, buf, bs, be = [], [], None, 0.0
@@ -386,24 +401,28 @@ def process_youtube(url, model_size="base", pbar=None):
                 ts = it.start if hasattr(it, "start") else it["start"]
                 td = it.duration if hasattr(it, "duration") else it.get("duration", 2.0)
                 tt = (it.text if hasattr(it, "text") else it["text"]).strip()
-                if not tt: continue
-                if bs is None: bs = ts
-                buf.append(tt); be = ts + td
+                if not tt:
+                    continue
+                if bs is None:
+                    bs = ts
+                buf.append(tt)
+                be = ts + td
                 if len(" ".join(buf)) >= 48 or tt.endswith(("ครับ", "ค่ะ", ".", "?")):
                     segs.append((f"{format_sec(bs)} - {format_sec(be)}", " ".join(buf)))
                     buf, bs = [], None
             if buf and bs is not None:
                 segs.append((f"{format_sec(bs)} - {format_sec(be)}", " ".join(buf)))
             if segs:
-                return segs, f"ดึงคำบรรยายสำเร็จ ({len(segs)} ช่วง)"
-    except Exception:
-        pass
+                return segs, f"ดึงคำบรรยาย (CC) สำเร็จ ({len(segs)} ช่วง)"
+    except Exception as e:
+        cc_error = str(e)
 
+    # ลำดับที่ 2: ถ้าไม่มี CC หรือดึงไม่ผ่าน ค่อยลอง yt-dlp
     import yt_dlp
     client_profiles = [["tv_embedded"], ["ios"], ["mweb"], ["android"]]
     for i, clients in enumerate(client_profiles):
         if pbar:
-            pbar.progress(0.35 + i * 0.12, text=f"คลิปนี้ไม่มีซับ กำลังลองดึงเสียง ({i+1}/{len(client_profiles)})...")
+            pbar.progress(0.45 + i * 0.12, text=f"กำลังลองดึงเสียง ({i+1}/{len(client_profiles)})...")
         out_tpl = os.path.join(tempfile.gettempdir(), f"{vid}_{uuid.uuid4().hex}.%(ext)s")
         ydl_opts = {
             "quiet": True,
@@ -424,12 +443,13 @@ def process_youtube(url, model_size="base", pbar=None):
             pass
         finally:
             if dl_path and os.path.exists(dl_path):
-                try: os.remove(dl_path)
-                except Exception: pass
+                try:
+                    os.remove(dl_path)
+                except Exception:
+                    pass
 
-    raise RuntimeError(
-        "YouTube บล็อกการดึงเสียงจากเซิร์ฟเวอร์ Cloud (HTTP 403) กรุณาดาวน์โหลดไฟล์ .mp3/.mp4 แล้วอัปโหลดในแท็บ '📁 อัปโหลดไฟล์' แทนครับ"
-    )
+    detail = f" (สาเหตุจากระบบ CC: {cc_error})" if cc_error else ""
+    raise RuntimeError(f"ดึงคำบรรยายไม่สำเร็จและ YouTube บล็อกการดึงเสียงจาก Cloud (HTTP 403){detail}")
 
 STOP = {"ที่","ซึ่ง","และ","หรือ","แต่","ก็","จะ","ได้","ให้","ว่า","เป็น","คือ","มี","ใน","ของ","กับ","จาก","อยู่","แล้ว","นะ","ครับ","ค่ะ","คะ","เลย","มาก","นี้","นั้น","การ","ความ"}
 def summarize_content(text, n=4):
@@ -766,7 +786,7 @@ if "segments" not in st.session_state:
         ("00:05 - 00:10", "ปลอดภัยแล้ว อันตราย ระวังตัว")
     ]
 if "status_msg" not in st.session_state:
-    st.session_state.status_msg = "พร้อมใช้งาน — อัปเดตสระ/วรรณยุกต์ไทยครบ + ท่า 3D มีชีวิตชีวา + YouTube Player เรียบร้อย"
+    st.session_state.status_msg = "พร้อมใช้งาน — รวมทุกการแก้ไข: CC ทุกภาษา + สระ/วรรณยุกต์ไทยครบ + ท่า 3D มีชีวิตชีวา"
 
 col_l, col_r = st.columns([1.05, 1.15], gap="medium")
 with col_l:
@@ -825,9 +845,9 @@ with col_l:
                     st.session_state.segments = segs
                     st.session_state.status_msg = f"✅ {msg}"
                     st.rerun()
-                except Exception:
+                except Exception as e:
                     pb.empty()
-                    st.warning("YouTube บล็อกการดึงเสียงจากเซิร์ฟเวอร์ Cloud (HTTP 403) สำหรับคลิปที่ไม่มีซับไตเติล (CC)")
+                    st.warning(f"{e}")
                     st.info("💡 คุณยังกดเล่นวิดีโอด้านบนได้ปกติ และถ้าต้องการแปลคลิปนี้เป็นภาษามือ ให้ดาวน์โหลดเป็นไฟล์ .mp3/.mp4 แล้วอัปโหลดในแท็บ '📁 อัปโหลดไฟล์' แทนครับ")
             else:
                 st.warning("กรุณาวางลิงก์ YouTube ก่อนครับ")
