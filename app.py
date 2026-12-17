@@ -313,13 +313,13 @@ def build_sign_sequence(segments):
     return seq
 
 # ------------------------------------------------------------------
-# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper) & YouTube (Multi-Fallback)
+# 2. ระบบถอดเสียง (FFmpeg + Faster-Whisper ปรับความแม่นยำ) & YouTube (Multi-Fallback)
 # ------------------------------------------------------------------
 def has_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None
 
 @st.cache_resource
-def load_whisper(size="base"):
+def load_whisper(size="small"):
     from faster_whisper import WhisperModel
     return WhisperModel(size, device="cpu", compute_type="int8")
 
@@ -327,7 +327,7 @@ def format_sec(sec):
     sec = max(0, float(sec))
     return f"{int(sec // 60):02d}:{int(sec % 60):02d}"
 
-def transcribe_full(path, model_size="base", pbar=None):
+def transcribe_full(path, model_size="small", pbar=None):
     if not has_ffmpeg():
         raise RuntimeError("ไม่พบโปรแกรม FFmpeg ในเครื่องนี้ กรุณาติดตั้งก่อนใช้งานครับ")
     wav = os.path.join(tempfile.gettempdir(), f"edpulse_{uuid.uuid4().hex}.wav")
@@ -339,7 +339,19 @@ def transcribe_full(path, model_size="base", pbar=None):
             raise RuntimeError("ไม่สามารถอ่านแทร็กเสียงจากไฟล์นี้ได้ (ตรวจสอบว่าไฟล์มีเสียงพูดและไม่เสียหาย)")
         if pbar: pbar.progress(0.55, text=f"กำลังโหลดโมเดล Whisper ({model_size}) และถอดเสียงภาษาไทย...")
         model = load_whisper(model_size)
-        segs, _ = model.transcribe(wav, language="th", beam_size=5, vad_filter=True, condition_on_previous_text=False)
+        segs, _ = model.transcribe(
+            wav,
+            language="th",
+            task="transcribe",
+            beam_size=5,
+            best_of=5,
+            temperature=0.0,
+            vad_filter=True,
+            vad_parameters=dict(min_silence_duration_ms=500),
+            condition_on_previous_text=False,
+            no_speech_threshold=0.6,
+            initial_prompt="สวัสดีครับ วันนี้เราจะมาพูดคุยและอธิบายเนื้อหาภาษาไทยอย่างชัดเจน"
+        )
         res = [(f"{format_sec(s.start)} - {format_sec(s.end)}", s.text.strip()) for s in segs if s.text.strip()]
         if not res:
             raise RuntimeError("ไม่พบเสียงพูดภาษาไทยในไฟล์นี้")
@@ -355,65 +367,67 @@ def extract_youtube_id(url: str):
         if m: return m.group(1)
     return None
 
-def process_youtube(url, model_size="base", pbar=None):
+def process_youtube(url, model_size="small", pbar=None):
     vid = extract_youtube_id(url)
     if not vid:
         raise ValueError("ลิงก์ YouTube ไม่ถูกต้อง กรุณาวางลิงก์เช่น https://youtu.be/... หรือ https://www.youtube.com/watch?v=...")
 
-    # ลำดับที่ 1: ดึงซับไตเติลภาษาไทย (รองรับทั้งซับจริงและซับอัตโนมัติ)
+    # ลำดับที่ 1: ดึงคำบรรยายจาก YouTube Transcript API (ซับไทยจริง -> ซับอัตโนมัติ -> ซับอังกฤษแปลไทย)
     try:
         from youtube_transcript_api import YouTubeTranscriptApi
-        if pbar: pbar.progress(0.25, text="กำลังค้นหาคำบรรยายไทย (CC) จาก YouTube...")
+        if pbar: pbar.progress(0.25, text="กำลังค้นหาคำบรรยาย (CC) จาก YouTube...")
         api = YouTubeTranscriptApi()
-        if hasattr(api, "list"):
-            tlist = api.list(vid)
-        else:
-            tlist = YouTubeTranscriptApi.list_transcripts(vid)
-        try:
-            raw = tlist.find_transcript(['th']).fetch()
-        except Exception:
-            raw = tlist.find_generated_transcript(['th']).fetch()
+        tlist = api.list(vid) if hasattr(api, "list") else YouTubeTranscriptApi.list_transcripts(vid)
+        
+        raw = None
+        for lang in [['th'], ['en']]:
+            try:
+                raw = tlist.find_transcript(lang).fetch()
+                break
+            except Exception:
+                try:
+                    t = tlist.find_generated_transcript(lang)
+                    if lang == ['en']:
+                        raw = t.translate('th').fetch()
+                    else:
+                        raw = t.fetch()
+                    break
+                except Exception:
+                    continue
 
-        segs, buf, bs, be = [], [], None, 0.0
-        for it in raw:
-            ts = it.start if hasattr(it, "start") else it["start"]
-            td = it.duration if hasattr(it, "duration") else it.get("duration", 2.0)
-            tt = (it.text if hasattr(it, "text") else it["text"]).strip()
-            if not tt: continue
-            if bs is None: bs = ts
-            buf.append(tt); be = ts + td
-            if len(" ".join(buf)) >= 48 or tt.endswith(("ครับ", "ค่ะ", ".", "?")):
+        if raw:
+            segs, buf, bs, be = [], [], None, 0.0
+            for it in raw:
+                ts = it.start if hasattr(it, "start") else it["start"]
+                td = it.duration if hasattr(it, "duration") else it.get("duration", 2.0)
+                tt = (it.text if hasattr(it, "text") else it["text"]).strip()
+                if not tt: continue
+                if bs is None: bs = ts
+                buf.append(tt); be = ts + td
+                if len(" ".join(buf)) >= 48 or tt.endswith(("ครับ", "ค่ะ", ".", "?")):
+                    segs.append((f"{format_sec(bs)} - {format_sec(be)}", " ".join(buf)))
+                    buf, bs = [], None
+            if buf and bs is not None:
                 segs.append((f"{format_sec(bs)} - {format_sec(be)}", " ".join(buf)))
-                buf, bs = [], None
-        if buf and bs is not None:
-            segs.append((f"{format_sec(bs)} - {format_sec(be)}", " ".join(buf)))
-        if segs:
-            return segs, f"ดึงคำบรรยายไทยสำเร็จ ({len(segs)} ช่วง)"
+            if segs:
+                return segs, f"ดึงคำบรรยายสำเร็จ ({len(segs)} ช่วง)"
     except Exception:
         pass
 
-    # ลำดับที่ 2: ดาวน์โหลดเสียงผ่าน yt-dlp โดยสลับโปรไฟล์จำลองเครื่องอัตโนมัติ 3 แบบ
+    # ลำดับที่ 2: ลองดึงเสียงผ่าน yt-dlp แบบสลับโปรไฟล์จำลองเครื่องอัตโนมัติ
     import yt_dlp
-    last_err = None
-    client_profiles = [
-        ["tv"],
-        ["mweb"],
-        ["android", "ios"],
-    ]
+    client_profiles = [["tv_embedded"], ["ios"], ["mweb"], ["android"]]
     for i, clients in enumerate(client_profiles):
         if pbar:
-            pbar.progress(0.35 + i * 0.12, text=f"คลิปนี้ไม่มีซับไทย กำลังลองดึงเสียง (วิธีที่ {i+1}/3: {','.join(clients)})...")
+            pbar.progress(0.35 + i * 0.12, text=f"คลิปนี้ไม่มีซับ กำลังลองดึงเสียง ({i+1}/{len(client_profiles)})...")
         out_tpl = os.path.join(tempfile.gettempdir(), f"{vid}_{uuid.uuid4().hex}.%(ext)s")
         ydl_opts = {
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
-            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            "format": "bestaudio/best",
             "outtmpl": out_tpl,
             "extractor_args": {"youtube": {"player_client": clients}},
-            "http_headers": {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-            }
         }
         dl_path = None
         try:
@@ -422,17 +436,16 @@ def process_youtube(url, model_size="base", pbar=None):
                 dl_path = ydl.prepare_filename(info)
             if dl_path and os.path.exists(dl_path) and os.path.getsize(dl_path) > 1000:
                 return transcribe_full(dl_path, model_size, pbar), "ถอดเสียงจากวิดีโอ YouTube สำเร็จ"
-        except Exception as e:
-            last_err = e
+        except Exception:
+            pass
         finally:
             if dl_path and os.path.exists(dl_path):
                 try: os.remove(dl_path)
                 except Exception: pass
 
     raise RuntimeError(
-        "YouTube บล็อกการดาวน์โหลดไฟล์เสียงจากเซิร์ฟเวอร์ Streamlit Cloud (HTTP 403)\n"
-        "💡 วิธีแก้ไข: ดาวน์โหลดคลิปเป็นไฟล์ .mp3 หรือ .mp4 เก็บไว้ในเครื่อง/iPad ก่อน "
-        "แล้วนำไปอัปโหลดผ่านแท็บ '📁 อัปโหลดไฟล์' แทนครับ (ใช้งานได้ 100%)"
+        "ไม่สามารถดึงเสียงจากลิงก์ YouTube นี้ได้โดยตรงเนื่องจากข้อจำกัดของเซิร์ฟเวอร์ Cloud (HTTP 403) "
+        "กรุณาดาวน์โหลดเป็นไฟล์ .mp3/.mp4 แล้วอัปโหลดผ่านแท็บ '📁 อัปโหลดไฟล์' แทนครับ"
     )
 
 STOP = {"ที่","ซึ่ง","และ","หรือ","แต่","ก็","จะ","ได้","ให้","ว่า","เป็น","คือ","มี","ใน","ของ","กับ","จาก","อยู่","แล้ว","นะ","ครับ","ค่ะ","คะ","เลย","มาก","นี้","นั้น","การ","ความ"}
@@ -563,7 +576,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
     }});
 
     const P={{
-        // --- สะกดนิ้วมือ A-Z (ปรับข้อต่อคมชัดแล้ว) ---
         ASL_A: fs([1.55,1.55,1.55,1.55], 0.0,  [0.10,0.75]),
         ASL_B: fs([0,0,0,0],             0.0,  [0.85,0.20]),
         ASL_C: fs([0.85,0.85,0.85,0.85], 0.03, [0.55,0.65], [0,0,-0.35]),
@@ -591,13 +603,11 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
         ASL_Y: fs([1.50,1.50,1.50,0],    0.0,  [0.0,0.95]),
         ASL_Z: fs([0,1.45,1.45,1.45],    0.0,  [0.85,0.20], [0,0,0.35]),
 
-        // --- เวลา (Time) ---
         TIME_NOW:       {{rS:[-0.68,0.0,0.32], rE:[-1.35,0,0], rW:[0.55,0,0], rF:[0,0,0,0], rSp:0.0, rT:[0.2,0.5], lS:[-0.68,0.0,-0.32], lE:[-1.35,0,0], lW:[0.55,0,0], lF:[0,0,0,0], lSp:0.0, lT:[0.2,0.5], h:[0.06,0,0]}},
         TIME_YESTERDAY: {{rS:[-1.05,0.0,0.48], rE:[-1.92,0,0], rW:[0,-0.35,0], rF:[1.5,1.5,1.5,1.5], rSp:0.0, rT:[0.0,0.95], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.02,-0.12,0]}},
         TIME_TOMORROW:  {{rS:[-1.02,0.0,0.36], rE:[-1.72,0,0], rW:[-0.35,0,0], rF:[1.5,1.5,1.5,1.5], rSp:0.0, rT:[0.0,0.95], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[-0.04,0.08,0]}},
         DONE:           {{rS:[-0.82,0.0,0.38], rE:[-1.48,0,0], rW:[0,0.35,0], rF:[0,0,0,0], rSp:0.15, rT:[0.1,0.7], lS:[-0.82,0.0,-0.38], lE:[-1.48,0,0], lW:[0,-0.35,0], lF:[0,0,0,0], lSp:0.15, lT:[0.1,0.7], h:[0.05,0,0]}},
 
-        // --- บุคคล (People) ---
         ME:       {{rS:[-0.78,0.0,0.18], rE:[-1.88,0,0], rW:[0.45,0,0], rF:[0,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.06,0,0]}},
         YOU:      {{rS:[-1.12,0.0,0.28], rE:[-0.95,0,0], rW:[0.2,0,0], rF:[0,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[-0.02,0,0]}},
         EVERYONE: {{rS:[-0.92,0.0,0.48], rE:[-1.32,0,0], rW:[0,0,0], rF:[0,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.92,0.0,-0.48], lE:[-1.32,0,0], lW:[0,0,0], lF:[0,1.5,1.5,1.5], lSp:0.0, lT:[0.85,0.2], h:[0.02,0,0]}},
@@ -606,7 +616,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
         MOM:      {{rS:[-1.08,0.0,0.30], rE:[-1.82,0,0], rW:[0,0,0], rF:[0,0,0,0], rSp:0.18, rT:[0.0,0.95], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.04,0,0]}},
         WHO:      {{rS:[-1.06,0.0,0.28], rE:[-1.74,0,0], rW:[0,0,0], rF:[0.35,1.5,1.5,1.5], rSp:0.0, rT:[0.0,0.9], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.04,0,0.06]}},
 
-        // --- การเรียน & การทำงาน (Education) ---
         STUDY:      {{rS:[-0.86,0.0,0.32], rE:[-1.48,0,0], rW:[0.2,0,0], rF:[0.15,0.15,0.15,0.15], rSp:0.16, rT:[0.1,0.75], lS:[-0.78,0.0,-0.32], lE:[-1.42,0,0], lW:[0.35,0,0], lF:[0,0,0,0], lSp:0.0, lT:[0.2,0.5], h:[0.08,0,0]}},
         TEACH:      {{rS:[-1.12,0.0,0.38], rE:[-1.52,0,0], rW:[0,0,0], rF:[1.2,1.2,1.2,1.2], rSp:0.0, rT:[0.95,0.4], lS:[-1.12,0.0,-0.38], lE:[-1.52,0,0], lW:[0,0,0], lF:[1.2,1.2,1.2,1.2], lSp:0.0, lT:[0.95,0.4], h:[0.02,0,0]}},
         BOOK:       {{rS:[-0.82,0.0,0.26], rE:[-1.48,0,0], rW:[0.25,-0.25,0], rF:[0,0,0,0], rSp:0.0, rT:[0.2,0.5], lS:[-0.82,0.0,-0.26], lE:[-1.48,0,0], lW:[0.25,0.25,0], lF:[0,0,0,0], lSp:0.0, lT:[0.2,0.5], h:[0.10,0,0]}},
@@ -615,7 +624,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
         IMPORTANT:  {{rS:[-0.88,0.0,0.30], rE:[-1.52,0,0], rW:[0,0,-0.25], rF:[1.25,0,0,0], rSp:0.15, rT:[0.95,0.35], lS:[-0.88,0.0,-0.30], lE:[-1.52,0,0], lW:[0,0,0.25], lF:[1.25,0,0,0], lSp:0.15, lT:[0.95,0.35], h:[0.04,0,0]}},
         SUMMARY:    {{rS:[-0.90,0.0,0.38], rE:[-1.48,0,0], rW:[0.15,0,0], rF:[0.95,0.95,0.95,0.95], rSp:0.0, rT:[0.6,0.4], lS:[-0.90,0.0,-0.38], lE:[-1.48,0,0], lW:[0.15,0,0], lF:[0.95,0.95,0.95,0.95], lSp:0.0, lT:[0.6,0.4], h:[0.04,0,0]}},
 
-        // --- ชีวิตประจำวัน & คำกริยา (Daily Life & Actions) ---
         GO:      {{rS:[-1.08,0.0,0.34], rE:[-1.12,0,0], rW:[-0.2,0,0], rF:[0,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-1.08,0.0,-0.34], lE:[-1.12,0,0], lW:[-0.2,0,0], lF:[0,1.5,1.5,1.5], lSp:0.0, lT:[0.85,0.2], h:[-0.02,0,0]}},
         COME:    {{rS:[-0.96,0.0,0.32], rE:[-1.68,0,0], rW:[0.35,0,0], rF:[0.45,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.96,0.0,-0.32], lE:[-1.68,0,0], lW:[0.35,0,0], lF:[0.45,1.5,1.5,1.5], lSp:0.0, lT:[0.85,0.2], h:[0.04,0,0]}},
         HOME:    {{rS:[-0.98,0.0,0.24], rE:[-1.62,0,0], rW:[0.2,0,0.45], rF:[0,0,0,0], rSp:0.0, rT:[0.15,0.5], lS:[-0.98,0.0,-0.24], lE:[-1.62,0,0], lW:[0.2,0,-0.45], lF:[0,0,0,0], lSp:0.0, lT:[0.15,0.5], h:[0.02,0,0]}},
@@ -636,7 +644,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
         POO:     {{rS:[-0.86,0.0,0.34], rE:[-1.52,0,0], rW:[0,0,0], rF:[1.55,1.55,1.55,1.55], rSp:0.0, rT:[0.1,0.75], lS:[-0.86,0.0,-0.34], lE:[-1.52,0,0], lW:[0,0,0], lF:[0,0,0,0], lSp:0.0, lT:[0.2,0.5], h:[0.06,0,0]}},
         PEE:     {{rS:[-0.92,0.0,0.36], rE:[-1.55,0,0], rW:[0,0,0], rF:[0,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.04,0,0]}},
 
-        // --- อารมณ์ & คำคุณศัพท์ (Emotions & Adjectives) ---
         HAPPY:   {{rS:[-0.92,0.0,0.36], rE:[-1.72,0,0], rW:[0.15,0,0], rF:[0,0,0,0], rSp:0.08, rT:[0.15,0.55], lS:[-0.92,0.0,-0.36], lE:[-1.72,0,0], lW:[0.15,0,0], lF:[0,0,0,0], lSp:0.08, lT:[0.15,0.55], h:[-0.04,0,-0.04]}},
         LIKE:    {{rS:[-0.86,0.0,0.22], rE:[-1.76,0,0], rW:[0,0,0], rF:[0,0.95,0,0], rSp:0.12, rT:[0.85,0.35], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.04,0,0]}},
         DISLIKE: {{rS:[-0.86,0.0,0.34], rE:[-1.42,0,0], rW:[-0.25,0,0], rF:[0,0.95,0,0], rSp:0.12, rT:[0.85,0.35], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.02,0.14,0]}},
@@ -648,7 +655,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
         AFRAID:  {{rS:[-0.98,0.0,0.26], rE:[-1.68,0,0], rW:[0,0,0], rF:[0,0,0,0], rSp:0.18, rT:[0.1,0.7], lS:[-0.98,0.0,-0.26], lE:[-1.68,0,0], lW:[0,0,0], lF:[0,0,0,0], lSp:0.18, lT:[0.1,0.7], h:[0.06,0,0]}},
         HURT:    {{rS:[-0.86,0.0,0.28], rE:[-1.52,0,0], rW:[0,0,0], rF:[0,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.86,0.0,-0.28], lE:[-1.52,0,0], lW:[0,0,0], lF:[0,1.5,1.5,1.5], lSp:0.0, lT:[0.85,0.2], h:[0.10,0,0.06]}},
 
-        // --- คำถาม & คำทั่วไปเพิ่มเติม ---
         WHERE:     {{rS:[-1.08,0.0,0.42], rE:[-1.52,0,0], rW:[0,0,0.25], rF:[0,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.04,0,0.08]}},
         HOW:       {{rS:[-0.84,0.0,0.28], rE:[-1.52,0,0], rW:[0.25,0,0], rF:[0.9,0.9,0.9,0.9], rSp:0.0, rT:[0.4,0.5], lS:[-0.84,0.0,-0.28], lE:[-1.52,0,0], lW:[0.25,0,0], lF:[0.9,0.9,0.9,0.9], lSp:0.0, lT:[0.4,0.5], h:[0.05,0,0.06]}},
         NAME:      {{rS:[-0.92,0.0,0.34], rE:[-1.55,0,0], rW:[0,0,1.15], rF:[0,0,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.86,0.0,-0.34], lE:[-1.50,0,0], lW:[0,0,-1.15], lF:[0,0,1.5,1.5], lSp:0.0, lT:[0.85,0.2], h:[0.02,0,0]}},
@@ -663,7 +669,6 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
         DROP:      {{rS:[-1.08,0.0,0.34], rE:[-1.62,0,0], rW:[0.35,0,0], rF:[1.2,1.2,1.2,1.2], rSp:0.0, rT:[0.95,0.35], lS:[-0.25,0.0,-0.34], lE:[-1.30,0,0], lW:[0,0,0], lF:[0.2,0.2,0.2,0.2], lSp:0.02, lT:[0.2,0.55], h:[0.06,0,0]}},
         NATION:    {{rS:[-0.96,0.0,0.34], rE:[-1.48,0,0], rW:[0.35,0,0], rF:[1.5,1.5,1.5,1.5], rSp:0.0, rT:[0.85,0.2], lS:[-0.82,0.0,-0.34], lE:[-1.45,0,0], lW:[0.35,0,0], lF:[1.5,1.5,1.5,1.5], lSp:0.0, lT:[0.85,0.2], h:[-0.02,0,0]}},
 
-        // --- ท่าเดิมที่มีอยู่แล้ว ---
         DANGER:     {{rS:[-0.95,0.0,0.34], rE:[-1.72,0,0], rW:[0,0,-0.25], rF:[1.55,1.55,1.55,1.55], rSp:0, rT:[0.8,0.2], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[0.04,0.06,0]}},
         RUN_AWAY:   {{rS:[-0.78,0.0,0.32], rE:[-1.48,0,0], rW:[0.2,0,0], rF:[0,1.45,1.45,1.45], rSp:0, rT:[0.85,0.2], lS:[-0.68,0.0,-0.32], lE:[-1.42,0,0], lW:[0.35,0,0], lF:[0,0,0,0], lSp:0, lT:[0.2,0.5], h:[0.06,0.04,0]}},
         WARN:       {{rS:[-1.08,0.0,0.38], rE:[-1.78,0,0], rW:[0,0,0], rF:[0,0,1.45,1.45], rSp:0.10, rT:[0.85,0.2], lS:[-0.28,0.0,-0.32], lE:[-1.25,0,0], lW:[0,0,0], lF:[0.25,0.25,0.25,0.25], lSp:0.02, lT:[0.2,0.55], h:[0.04,0,0]}},
@@ -714,11 +719,9 @@ def render_3d_avatar(sign_sequence, speed_multiplier=0.95):
     }};
 
     let dr=false,px=0,py=0,ry=0,rx=0.05,paused=false,idx=0,se=0,clk=0,lt=performance.now();
-    // Mouse Events (PC/Mac)
     el.addEventListener('mousedown',e=>{{dr=true;px=e.clientX;py=e.clientY;}});
     window.addEventListener('mouseup',()=>dr=false);
     window.addEventListener('mousemove',e=>{{if(!dr)return;ry+=(e.clientX-px)*0.008;rx=Math.max(-0.25,Math.min(0.45,rx+(e.clientY-py)*0.006));px=e.clientX;py=e.clientY;}});
-    // Touch Events (iPad / Mobile)
     el.addEventListener('touchstart',e=>{{if(e.touches.length===1){{dr=true;px=e.touches[0].clientX;py=e.touches[0].clientY;}}}}, {{passive:true}});
     window.addEventListener('touchend',()=>dr=false);
     window.addEventListener('touchmove',e=>{{if(!dr||e.touches.length!==1)return;ry+=(e.touches[0].clientX-px)*0.009;rx=Math.max(-0.25,Math.min(0.45,rx+(e.touches[0].clientY-py)*0.007));px=e.touches[0].clientX;py=e.touches[0].clientY;}}, {{passive:true}});
@@ -832,7 +835,7 @@ if "segments" not in st.session_state:
         ("00:05 - 00:10", "ปลอดภัยแล้ว อันตราย ระวังตัว")
     ]
 if "status_msg" not in st.session_state:
-    st.session_state.status_msg = "พร้อมใช้งาน — เติมท่าเฉพาะครบทุกคำในพจนานุกรมแล้วครับ"
+    st.session_state.status_msg = "พร้อมใช้งาน — อัปเดตชุดท่า 3D, Whisper ภาษาไทย และระบบ YouTube แล้วครับ"
 
 col_l, col_r = st.columns([1.05, 1.15], gap="medium")
 with col_l:
@@ -856,7 +859,7 @@ with col_l:
         if not has_ffmpeg():
             st.warning("⚠️ เครื่องนี้ยังไม่มี FFmpeg สำหรับแปลงไฟล์เสียง/วิดีโอ")
         up = st.file_uploader("รองรับ MP4, MOV, MKV, MP3, WAV, M4A, OGG", type=["mp4", "mov", "mkv", "mp3", "wav", "m4a", "ogg"])
-        ms = st.selectbox("โมเดลถอดเสียง Whisper (แนะนำ base บน Cloud เพื่อประหยัด RAM)", ["base", "small"], index=0, key="up_model")
+        ms = st.selectbox("โมเดลถอดเสียง Whisper (แนะนำ small เพื่อความแม่นยำภาษาไทย)", ["small", "base"], index=0, key="up_model")
         if up and st.button("🚀 ถอดเสียงจากไฟล์และแปล", use_container_width=True):
             ext = os.path.splitext(up.name)[1] or ".mp4"
             tp = os.path.join(tempfile.gettempdir(), f"ed_up_{uuid.uuid4().hex}{ext}")
@@ -882,7 +885,7 @@ with col_l:
             if yt.strip():
                 pb = st.progress(0.1)
                 try:
-                    segs, msg = process_youtube(yt.strip(), "base", pb)
+                    segs, msg = process_youtube(yt.strip(), "small", pb)
                     pb.empty()
                     st.session_state.segments = segs
                     st.session_state.status_msg = f"✅ {msg}"
@@ -903,7 +906,7 @@ with col_l:
             try:
                 with open(mp, "wb") as f:
                     f.write(au.getbuffer())
-                st.session_state.segments = transcribe_full(mp, "base", pb)
+                st.session_state.segments = transcribe_full(mp, "small", pb)
                 pb.empty()
                 st.session_state.status_msg = "✅ แปลจากเสียงพูดสดสำเร็จ"
                 st.rerun()
