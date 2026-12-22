@@ -125,6 +125,7 @@ def download_audio_with_ytdlp(url: str, cookie_file_path: str = None) -> str:
     raise RuntimeError("ไม่สามารถแปลงไฟล์เสียงจากลิงก์นี้ได้")
 
 def render_avatar_3d_stage(result: dict, speed: float):
+    """โมเดลตัวละครดีไซน์สะอาดตา ดูง่าย นิ้วมือครบ 5 นิ้วชัดเจน พร้อมป้ายบอกรูปมือ"""
     steps = result.get("steps", [])
     steps_json = json.dumps(steps, ensure_ascii=False)
     orig_text = json.dumps(result.get("original", ""), ensure_ascii=False)
@@ -132,7 +133,7 @@ def render_avatar_3d_stage(result: dict, speed: float):
         result.get("gloss_sequence", "").replace("[", "").replace("]", "").replace("+", "→"),
         ensure_ascii=False
     )
-    delay_ms = max(450, int(1600 / max(speed, 0.25)))
+    delay_ms = max(500, int(1700 / max(speed, 0.25)))
 
     html_code = f"""
     <!DOCTYPE html>
@@ -143,60 +144,71 @@ def render_avatar_3d_stage(result: dict, speed: float):
       .stage {{
         position: relative;
         width: 100%;
-        height: 430px;
-        border-radius: 16px;
-        background: radial-gradient(circle at 50% 35%, #2b3544 0%, #141923 70%, #0b0e14 100%);
+        height: 440px;
+        border-radius: 18px;
+        background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
         overflow: hidden;
-        box-shadow: 0 12px 30px rgba(0,0,0,0.3);
+        box-shadow: 0 10px 28px rgba(0,0,0,0.28);
         color: #fff;
         user-select: none;
       }}
       .top-bar {{
-        position: absolute; top: 14px; left: 14px; right: 14px;
+        position: absolute; top: 12px; left: 14px; right: 14px;
         display: flex; justify-content: space-between; align-items: center; z-index: 5; flex-wrap: wrap; gap: 6px;
       }}
       .title-pill {{
-        background: rgba(15, 82, 87, 0.85);
-        border: 1px solid rgba(45, 212, 191, 0.4);
-        color: #f0fdfa; padding: 6px 14px; border-radius: 999px;
-        font-size: 13px; font-weight: 600;
+        background: rgba(20, 184, 166, 0.2);
+        border: 1px solid rgba(45, 212, 191, 0.45);
+        color: #ccfbf1; padding: 5px 12px; border-radius: 999px;
+        font-size: 12px; font-weight: 600;
+      }}
+      .hand-badge {{
+        position: absolute; top: 50px; left: 14px;
+        background: rgba(255, 255, 255, 0.1);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        color: #fde68a; padding: 4px 10px; border-radius: 8px;
+        font-size: 12px; font-weight: 600; z-index: 5;
       }}
       .ctrl-group {{ display: flex; gap: 5px; }}
       .ctrl-btn {{
-        background: rgba(30, 41, 59, 0.85);
-        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: rgba(255, 255, 255, 0.12);
+        border: 1px solid rgba(255, 255, 255, 0.22);
         color: #f8fafc; padding: 5px 10px; border-radius: 999px;
         font-size: 12px; font-weight: 600; cursor: pointer;
       }}
-      .ctrl-btn:hover {{ background: rgba(51, 65, 85, 0.95); }}
+      .ctrl-btn:hover {{ background: rgba(255, 255, 255, 0.24); }}
       .avatar-wrap {{
         width: 100%; height: 100%;
         display: flex; justify-content: center; align-items: center;
-        padding-bottom: 68px; box-sizing: border-box;
+        padding-top: 10px; padding-bottom: 72px; box-sizing: border-box;
       }}
-      svg {{ width: 340px; height: 295px; overflow: visible; }}
-      .limb {{ transition: all {min(0.45, delay_ms/2200):.2f}s cubic-bezier(0.34, 1.4, 0.64, 1); stroke-linecap: round; stroke-linejoin: round; }}
+      svg {{ width: 320px; height: 290px; overflow: visible; }}
+      .limb {{ transition: all {min(0.45, delay_ms/2300):.2f}s cubic-bezier(0.22, 1, 0.36, 1); stroke-linecap: round; stroke-linejoin: round; }}
       .bottom-bar {{
         position: absolute; bottom: 12px; left: 16px; right: 16px;
         text-align: center; z-index: 5;
+        background: rgba(15, 23, 42, 0.65);
+        border-radius: 12px;
+        padding: 8px 12px;
+        backdrop-filter: blur(6px);
       }}
       .seq-pill {{
-        display: inline-block; max-width: 96%;
-        background: rgba(15, 82, 87, 0.9);
+        display: inline-block; max-width: 98%;
+        background: rgba(20, 184, 166, 0.25);
         border: 1px solid rgba(94, 234, 212, 0.35);
-        color: #ccfbf1; padding: 4px 12px; border-radius: 999px;
-        font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        margin-bottom: 5px;
+        color: #99f6e4; padding: 3px 10px; border-radius: 999px;
+        font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        margin-bottom: 4px;
       }}
-      .orig-line {{ font-size: 15px; font-weight: 700; color: #f8fafc; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }}
-      .step-line {{ font-size: 13px; color: #fbbf24; font-weight: 600; margin-top: 2px; }}
-      .hint-line {{ font-size: 11px; color: #cbd5e1; margin-top: 2px; }}
+      .orig-line {{ font-size: 15px; font-weight: 700; color: #f8fafc; }}
+      .step-line {{ font-size: 13px; color: #fcd34d; font-weight: 600; margin-top: 2px; }}
+      .hint-line {{ font-size: 11.5px; color: #cbd5e1; margin-top: 2px; }}
     </style>
     </head>
     <body>
       <div class="stage">
         <div class="top-bar">
-          <div class="title-pill">🤟 ล่ามภาษามือไทย (TSL + Natural Motion)</div>
+          <div class="title-pill">🤟 ล่ามภาษามือไทย (TSL)</div>
           <div class="ctrl-group">
             <button class="ctrl-btn" onclick="prevStep()">⏮</button>
             <button class="ctrl-btn" id="playBtn" onclick="togglePlay()">⏸ พัก</button>
@@ -205,57 +217,54 @@ def render_avatar_3d_stage(result: dict, speed: float):
             <button class="ctrl-btn" onclick="toggleMirror()">👤 ตรง</button>
           </div>
         </div>
+        <div class="hand-badge" id="handBadge">รูปมือขวา: กาง 5 นิ้ว</div>
 
         <div class="avatar-wrap">
           <svg id="charSvg" viewBox="0 0 280 250">
-            <ellipse cx="140" cy="238" rx="68" ry="8" fill="rgba(0,0,0,0.35)"/>
-            <defs>
-              <linearGradient id="shirtGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#93c5fd"/>
-                <stop offset="100%" stop-color="#3b82f6"/>
-              </linearGradient>
-            </defs>
-            <path d="M90,235 L95,155 Q98,132 140,132 Q182,132 185,155 L190,235 Z" fill="url(#shirtGrad)"/>
-            <polygon points="122,132 140,152 158,132" fill="#e0f2fe"/>
-            <polygon points="135,146 145,146 148,215 140,226 132,215" fill="#14b8a6"/>
-            <rect x="128" y="108" width="24" height="28" rx="10" fill="#f5c69c"/>
+            <ellipse cx="140" cy="236" rx="64" ry="7" fill="rgba(0,0,0,0.35)"/>
+            <!-- ลำตัวสีสว่างตัดกับพื้นหลัง มองเห็นมือชัดเจน -->
+            <path d="M92,235 L96,156 Q100,134 140,134 Q180,134 184,156 L188,235 Z" fill="#334155" stroke="#475569" stroke-width="2"/>
+            <polygon points="124,134 140,154 156,134" fill="#f8fafc"/>
+            <path d="M135,148 L145,148 L147,208 L140,218 L133,208 Z" fill="#14b8a6"/>
+            <rect x="128" y="109" width="24" height="28" rx="10" fill="#fbd7b7"/>
 
+            <!-- ศีรษะ -->
             <g id="headGroup" class="limb">
-              <circle cx="140" cy="76" r="40" fill="#fde2c6" stroke="#e2b992" stroke-width="1.5"/>
-              <path d="M100,72 Q99,30 140,30 Q181,30 180,72 Q170,48 140,48 Q110,48 100,72 Z" fill="#1e293b"/>
-              <circle cx="116" cy="86" r="6" fill="rgba(251,113,133,0.3)"/>
-              <circle cx="164" cy="86" r="6" fill="rgba(251,113,133,0.3)"/>
-              <path id="browL" class="limb" d="M115,66 Q123,62 131,66" stroke="#1e293b" stroke-width="3.2" fill="none"/>
-              <path id="browR" class="limb" d="M149,66 Q157,62 165,66" stroke="#1e293b" stroke-width="3.2" fill="none"/>
-              <circle cx="123" cy="76" r="5" fill="#0f172a"/>
-              <circle cx="124.5" cy="74.5" r="1.6" fill="#fff"/>
-              <circle cx="157" cy="76" r="5" fill="#0f172a"/>
-              <circle cx="158.5" cy="74.5" r="1.6" fill="#fff"/>
-              <path id="mouth" class="limb" d="M128,94 Q140,102 152,94" stroke="#be123c" stroke-width="3.2" fill="none"/>
+              <circle cx="140" cy="76" r="38" fill="#fde4cc"/>
+              <path d="M102,71 Q101,32 140,32 Q179,32 178,71 Q168,49 140,49 Q112,49 102,71 Z" fill="#1e293b"/>
+              <circle cx="117" cy="85" r="5.5" fill="rgba(251,113,133,0.35)"/>
+              <circle cx="163" cy="85" r="5.5" fill="rgba(251,113,133,0.35)"/>
+              <path id="browL" class="limb" d="M116,66 Q123,63 130,66" stroke="#1e293b" stroke-width="3" fill="none"/>
+              <path id="browR" class="limb" d="M150,66 Q157,63 164,66" stroke="#1e293b" stroke-width="3" fill="none"/>
+              <circle cx="123" cy="76" r="4.5" fill="#0f172a"/>
+              <circle cx="124.2" cy="74.5" r="1.4" fill="#fff"/>
+              <circle cx="157" cy="76" r="4.5" fill="#0f172a"/>
+              <circle cx="158.2" cy="74.5" r="1.4" fill="#fff"/>
+              <path id="mouth" class="limb" d="M129,94 Q140,101 151,94" stroke="#be123c" stroke-width="3" fill="none"/>
             </g>
 
-            <!-- แขนซ้าย + มือ 5 นิ้ว -->
-            <polyline id="leftArm" class="limb" points="95,148 58,185 82,212" fill="none" stroke="#f5c69c" stroke-width="15"/>
-            <circle cx="95" cy="148" r="9" fill="#60a5fa"/>
-            <g id="leftHandGroup" class="limb" transform="translate(82,212) scale(-1,1)">
-              <rect x="-10" y="-9" width="20" height="19" rx="7" fill="#fde2c6" stroke="#c2956e" stroke-width="1.5"/>
-              <line id="lf0" class="limb" x1="-9" y1="2" x2="-19" y2="-6" stroke="#fde2c6" stroke-width="5.5"/>
-              <line id="lf1" class="limb" x1="-7" y1="-7" x2="-10" y2="-23" stroke="#fde2c6" stroke-width="5"/>
-              <line id="lf2" class="limb" x1="-1" y1="-8" x2="-1" y2="-26" stroke="#fde2c6" stroke-width="5"/>
-              <line id="lf3" class="limb" x1="5" y1="-7" x2="7" y2="-24" stroke="#fde2c6" stroke-width="4.8"/>
-              <line id="lf4" class="limb" x1="9" y1="-4" x2="15" y2="-18" stroke="#fde2c6" stroke-width="4.2"/>
+            <!-- แขนซ้าย + มือ 5 นิ้ว (มีขอบบางๆ ให้เห็นชัดขึ้น) -->
+            <polyline id="leftArm" class="limb" points="96,150 62,186 84,210" fill="none" stroke="#fbd7b7" stroke-width="14"/>
+            <circle cx="96" cy="150" r="8.5" fill="#334155" stroke="#475569" stroke-width="2"/>
+            <g id="leftHandGroup" class="limb" transform="translate(84,210) scale(-1,1)">
+              <rect x="-11" y="-10" width="22" height="20" rx="8" fill="#fde4cc" stroke="#94a3b8" stroke-width="1.5"/>
+              <line id="lf0" class="limb" x1="-10" y1="2" x2="-21" y2="-7" stroke="#fde4cc" stroke-width="6"/>
+              <line id="lf1" class="limb" x1="-7" y1="-8" x2="-10" y2="-26" stroke="#fde4cc" stroke-width="5.5"/>
+              <line id="lf2" class="limb" x1="-1" y1="-9" x2="-1" y2="-29" stroke="#fde4cc" stroke-width="5.5"/>
+              <line id="lf3" class="limb" x1="5" y1="-8" x2="7" y2="-26" stroke="#fde4cc" stroke-width="5.2"/>
+              <line id="lf4" class="limb" x1="10" y1="-4" x2="17" y2="-19" stroke="#fde4cc" stroke-width="4.5"/>
             </g>
 
             <!-- แขนขวา + มือ 5 นิ้ว -->
-            <polyline id="rightArm" class="limb" points="185,148 222,185 198,212" fill="none" stroke="#f5c69c" stroke-width="15"/>
-            <circle cx="185" cy="148" r="9" fill="#60a5fa"/>
-            <g id="rightHandGroup" class="limb" transform="translate(198,212)">
-              <rect x="-10" y="-9" width="20" height="19" rx="7" fill="#fde2c6" stroke="#c2956e" stroke-width="1.5"/>
-              <line id="rf0" class="limb" x1="-9" y1="2" x2="-19" y2="-6" stroke="#fde2c6" stroke-width="5.5"/>
-              <line id="rf1" class="limb" x1="-7" y1="-7" x2="-10" y2="-23" stroke="#fde2c6" stroke-width="5"/>
-              <line id="rf2" class="limb" x1="-1" y1="-8" x2="-1" y2="-26" stroke="#fde2c6" stroke-width="5"/>
-              <line id="rf3" class="limb" x1="5" y1="-7" x2="7" y2="-24" stroke="#fde2c6" stroke-width="4.8"/>
-              <line id="rf4" class="limb" x1="9" y1="-4" x2="15" y2="-18" stroke="#fde2c6" stroke-width="4.2"/>
+            <polyline id="rightArm" class="limb" points="184,150 218,186 196,210" fill="none" stroke="#fbd7b7" stroke-width="14"/>
+            <circle cx="184" cy="150" r="8.5" fill="#334155" stroke="#475569" stroke-width="2"/>
+            <g id="rightHandGroup" class="limb" transform="translate(196,210)">
+              <rect x="-11" y="-10" width="22" height="20" rx="8" fill="#fde4cc" stroke="#94a3b8" stroke-width="1.5"/>
+              <line id="rf0" class="limb" x1="-10" y1="2" x2="-21" y2="-7" stroke="#fde4cc" stroke-width="6"/>
+              <line id="rf1" class="limb" x1="-7" y1="-8" x2="-10" y2="-26" stroke="#fde4cc" stroke-width="5.5"/>
+              <line id="rf2" class="limb" x1="-1" y1="-9" x2="-1" y2="-29" stroke="#fde4cc" stroke-width="5.5"/>
+              <line id="rf3" class="limb" x1="5" y1="-8" x2="7" y2="-26" stroke="#fde4cc" stroke-width="5.2"/>
+              <line id="rf4" class="limb" x1="10" y1="-4" x2="17" y2="-19" stroke="#fde4cc" stroke-width="4.5"/>
             </g>
           </svg>
         </div>
@@ -275,13 +284,22 @@ def render_avatar_3d_stage(result: dict, speed: float):
         const delayMs = {delay_ms};
         let idx = 0, playing = true, mirrored = false, timer = null;
 
+        const SHAPE_LABELS = {{
+          open:  "กาง 5 นิ้ว",
+          fist:  "กำมือ",
+          point: "ชูนิ้วชี้",
+          thumb: "ชูนิ้วโป้ง",
+          two:   "ชู 2 นิ้ว",
+          ily:   "รัก (ILY 🤟)"
+        }};
+
         const SHAPES = {{
-          open:  [[-19,-6], [-10,-24], [-1,-27], [7,-24], [15,-18]],
-          fist:  [[-6,-2],  [-7,-9],   [-1,-9],  [5,-9],  [9,-6]],
-          point: [[-6,-2],  [-8,-26],  [-1,-9],  [5,-9],  [9,-6]],
-          thumb: [[-18,-18],[-7,-9],   [-1,-9],  [5,-9],  [9,-6]],
-          two:   [[-6,-2],  [-10,-25], [2,-26],  [5,-9],  [9,-6]],
-          ily:   [[-19,-8], [-8,-25],  [-1,-9],  [5,-9],  [16,-20]],
+          open:  [[-21,-7], [-10,-26], [-1,-29], [7,-26], [17,-19]],
+          fist:  [[-6,-2],  [-7,-10],  [-1,-10], [5,-10], [10,-6]],
+          point: [[-6,-2],  [-8,-28],  [-1,-10], [5,-10], [10,-6]],
+          thumb: [[-19,-20],[-7,-10],  [-1,-10], [5,-10], [10,-6]],
+          two:   [[-6,-2],  [-11,-27], [3,-28],  [5,-10], [10,-6]],
+          ily:   [[-20,-9], [-8,-27],  [-1,-10], [5,-10], [18,-21]],
         }};
 
         const POSE_KEYS = [
@@ -292,33 +310,33 @@ def render_avatar_3d_stage(result: dict, speed: float):
         ];
 
         const POSES = {{
-          greet:          {{ la: "95,148 65,188 86,214",  ra: "185,148 218,112 172,62", lh: [86,214], rh: [172,62],  ls: "open",  rs: "open" }},
-          thank:          {{ la: "95,148 65,188 86,214",  ra: "185,148 205,172 148,148", lh: [86,214], rh: [148,148], ls: "open",  rs: "open" }},
-          thank_big:      {{ la: "95,148 75,172 132,148", ra: "185,148 205,172 148,148", lh: [132,148], rh: [148,148], ls: "open", rs: "open" }},
-          sorry:          {{ la: "95,148 88,182 132,166", ra: "185,148 184,182 148,160", lh: [132,166], rh: [148,160], ls: "open", rs: "fist" }},
-          thumb_up:       {{ la: "95,148 65,188 86,214",  ra: "185,148 220,155 196,122", lh: [86,214], rh: [196,122], ls: "open",  rs: "thumb" }},
-          touch_forehead: {{ la: "95,148 65,188 86,214",  ra: "185,148 208,92 162,56", lh: [86,214], rh: [162,56],  ls: "open",  rs: "open" }},
-          touch_nose:     {{ la: "95,148 65,188 86,214",  ra: "185,148 206,120 148,84", lh: [86,214], rh: [148,84],  ls: "open",  rs: "point" }},
-          touch_mouth:    {{ la: "95,148 65,188 86,214",  ra: "185,148 206,130 150,96", lh: [86,214], rh: [150,96],  ls: "open",  rs: "point" }},
-          touch_neck:     {{ la: "95,148 65,188 86,214",  ra: "185,148 200,140 148,118", lh: [86,214], rh: [148,118], ls: "open",  rs: "point" }},
-          touch_shoulder: {{ la: "95,148 65,188 86,214",  ra: "185,148 198,125 108,140", lh: [86,214], rh: [108,140], ls: "open",  rs: "point" }},
-          heart:          {{ la: "95,148 82,175 138,158", ra: "185,148 198,175 142,158", lh: [138,158], rh: [142,158], ls: "ily",  rs: "ily" }},
-          happy:          {{ la: "95,148 52,125 70,82",   ra: "185,148 228,125 210,82", lh: [70,82],  rh: [210,82],  ls: "open",  rs: "open" }},
-          raise_high:     {{ la: "95,148 58,112 75,68",   ra: "185,148 222,112 205,68", lh: [75,68],  rh: [205,68],  ls: "open",  rs: "open" }},
-          question:       {{ la: "95,148 62,166 88,136",  ra: "185,148 218,166 192,136", lh: [88,136], rh: [192,136], ls: "open",  rs: "point" }},
-          negate:         {{ la: "95,148 55,166 76,142",  ra: "185,148 225,166 204,142", lh: [76,142], rh: [204,142], ls: "open",  rs: "open" }},
-          point_self:     {{ la: "95,148 65,188 86,214",  ra: "185,148 202,175 142,162", lh: [86,214], rh: [142,162], ls: "open",  rs: "point" }},
-          point_front:    {{ la: "95,148 65,188 86,214",  ra: "185,148 214,155 232,134", lh: [86,214], rh: [232,134], ls: "open",  rs: "point" }},
-          point_side:     {{ la: "95,148 65,188 86,214",  ra: "185,148 232,145 256,124", lh: [86,214], rh: [256,124], ls: "open",  rs: "point" }},
-          time_forward:   {{ la: "95,148 65,188 86,214",  ra: "185,148 216,135 236,108", lh: [86,214], rh: [236,108], ls: "open",  rs: "open" }},
-          time_back:      {{ la: "95,148 65,188 86,214",  ra: "185,148 216,125 198,74", lh: [86,214], rh: [198,74],  ls: "open",  rs: "thumb" }},
-          time_now:       {{ la: "95,148 78,180 124,190", ra: "185,148 202,180 156,190", lh: [124,190], rh: [156,190], ls: "two",  rs: "two" }},
-          roof:           {{ la: "95,148 72,125 138,108", ra: "185,148 208,125 142,108", lh: [138,108], rh: [142,108], ls: "open", rs: "open" }},
-          chest_center:   {{ la: "95,148 78,175 120,165", ra: "185,148 202,175 160,165", lh: [120,165], rh: [160,165], ls: "open", rs: "two" }},
-          chest_right:    {{ la: "95,148 65,188 86,214",  ra: "185,148 208,165 186,144", lh: [86,214], rh: [186,144], ls: "open",  rs: "two" }},
-          wrist_tap:      {{ la: "95,148 78,175 132,182", ra: "185,148 200,175 146,174", lh: [132,182], rh: [146,174], ls: "fist", rs: "point" }},
-          nod:            {{ la: "95,148 65,188 86,214",  ra: "185,148 212,160 182,128", lh: [86,214], rh: [182,128], ls: "open",  rs: "fist" }},
-          rotate_both:    {{ la: "95,148 75,168 124,152", ra: "185,148 205,168 156,168", lh: [124,152], rh: [156,168], ls: "open", rs: "open" }},
+          greet:          {{ la: "96,150 64,190 84,214",  ra: "184,150 222,115 182,66", lh: [84,214], rh: [182,66],  ls: "open",  rs: "open" }},
+          thank:          {{ la: "96,150 64,190 84,214",  ra: "184,150 210,174 156,150", lh: [84,214], rh: [156,150], ls: "open",  rs: "open" }},
+          thank_big:      {{ la: "96,150 72,174 124,150", ra: "184,150 210,174 156,150", lh: [124,150], rh: [156,150], ls: "open", rs: "open" }},
+          sorry:          {{ la: "96,150 82,184 126,166", ra: "184,150 188,184 154,160", lh: [126,166], rh: [154,160], ls: "open", rs: "fist" }},
+          thumb_up:       {{ la: "96,150 64,190 84,214",  ra: "184,150 226,156 208,122", lh: [84,214], rh: [208,122], ls: "open",  rs: "thumb" }},
+          touch_forehead: {{ la: "96,150 64,190 84,214",  ra: "184,150 214,94 172,58",  lh: [84,214], rh: [172,58],  ls: "open",  rs: "open" }},
+          touch_nose:     {{ la: "96,150 64,190 84,214",  ra: "184,150 214,122 158,86", lh: [84,214], rh: [158,86],  ls: "open",  rs: "point" }},
+          touch_mouth:    {{ la: "96,150 64,190 84,214",  ra: "184,150 212,130 158,98", lh: [84,214], rh: [158,98],  ls: "open",  rs: "point" }},
+          touch_neck:     {{ la: "96,150 64,190 84,214",  ra: "184,150 206,142 156,120", lh: [84,214], rh: [156,120], ls: "open",  rs: "point" }},
+          touch_shoulder: {{ la: "96,150 64,190 84,214",  ra: "184,150 204,126 116,142", lh: [84,214], rh: [116,142], ls: "open",  rs: "point" }},
+          heart:          {{ la: "96,150 76,176 126,158", ra: "184,150 204,176 154,158", lh: [126,158], rh: [154,158], ls: "ily",  rs: "ily" }},
+          happy:          {{ la: "96,150 48,125 66,82",   ra: "184,150 232,125 214,82", lh: [66,82],  rh: [214,82],  ls: "open",  rs: "open" }},
+          raise_high:     {{ la: "96,150 56,112 72,68",   ra: "184,150 224,112 208,68", lh: [72,68],  rh: [208,68],  ls: "open",  rs: "open" }},
+          question:       {{ la: "96,150 58,166 82,136",  ra: "184,150 222,166 198,136", lh: [82,136], rh: [198,136], ls: "open",  rs: "point" }},
+          negate:         {{ la: "96,150 52,166 72,142",  ra: "184,150 228,166 208,142", lh: [72,142], rh: [208,142], ls: "open",  rs: "open" }},
+          point_self:     {{ la: "96,150 64,190 84,214",  ra: "184,150 206,175 152,162", lh: [84,214], rh: [152,162], ls: "open",  rs: "point" }},
+          point_front:    {{ la: "96,150 64,190 84,214",  ra: "184,150 218,155 238,134", lh: [84,214], rh: [238,134], ls: "open",  rs: "point" }},
+          point_side:     {{ la: "96,150 64,190 84,214",  ra: "184,150 232,145 256,124", lh: [84,214], rh: [256,124], ls: "open",  rs: "point" }},
+          time_forward:   {{ la: "96,150 64,190 84,214",  ra: "184,150 218,135 238,108", lh: [84,214], rh: [238,108], ls: "open",  rs: "open" }},
+          time_back:      {{ la: "96,150 64,190 84,214",  ra: "184,150 218,125 200,74", lh: [84,214], rh: [200,74],  ls: "open",  rs: "thumb" }},
+          time_now:       {{ la: "96,150 74,180 118,190", ra: "184,150 206,180 162,190", lh: [118,190], rh: [162,190], ls: "two",  rs: "two" }},
+          roof:           {{ la: "96,150 72,126 128,110", ra: "184,150 208,126 152,110", lh: [128,110], rh: [152,110], ls: "open", rs: "open" }},
+          chest_center:   {{ la: "96,150 74,175 114,165", ra: "184,150 206,175 166,165", lh: [114,165], rh: [166,165], ls: "open", rs: "two" }},
+          chest_right:    {{ la: "96,150 64,190 84,214",  ra: "184,150 210,165 190,144", lh: [84,214], rh: [190,144], ls: "open",  rs: "two" }},
+          wrist_tap:      {{ la: "96,150 74,175 126,182", ra: "184,150 204,175 154,172", lh: [126,182], rh: [154,172], ls: "fist", rs: "point" }},
+          nod:            {{ la: "96,150 64,190 84,214",  ra: "184,150 216,160 186,128", lh: [84,214], rh: [186,128], ls: "open",  rs: "fist" }},
+          rotate_both:    {{ la: "96,150 72,168 118,152", ra: "184,150 208,168 162,168", lh: [118,152], rh: [162,168], ls: "open", rs: "open" }},
         }};
 
         function pickPose(s, i) {{
@@ -343,15 +361,15 @@ def render_avatar_3d_stage(result: dict, speed: float):
           const bL = document.getElementById('browL'), bR = document.getElementById('browR'), m = document.getElementById('mouth'), h = document.getElementById('headGroup');
           h.setAttribute('transform', 'rotate(0 140 76)');
           if (nms.includes('ยิ้ม')) {{
-            bL.setAttribute('d','M115,65 Q123,60 131,65'); bR.setAttribute('d','M149,65 Q157,60 165,65'); m.setAttribute('d','M125,93 Q140,106 155,93');
+            bL.setAttribute('d','M116,65 Q123,60 130,65'); bR.setAttribute('d','M150,65 Q157,60 164,65'); m.setAttribute('d','M126,93 Q140,106 154,93');
           }} else if (nms.includes('เลิกคิ้ว') || nms.includes('สงสัย')) {{
-            bL.setAttribute('d','M115,60 Q123,54 131,60'); bR.setAttribute('d','M149,60 Q157,54 165,60'); m.setAttribute('d','M132,96 Q140,93 148,96');
+            bL.setAttribute('d','M116,60 Q123,54 130,60'); bR.setAttribute('d','M150,60 Q157,54 164,60'); m.setAttribute('d','M133,96 Q140,93 147,96');
           }} else if (nms.includes('ส่ายหน้า')) {{
-            bL.setAttribute('d','M115,67 Q123,65 131,68'); bR.setAttribute('d','M149,68 Q157,65 165,67'); m.setAttribute('d','M130,98 Q140,91 150,98'); h.setAttribute('transform','rotate(-6 140 76)');
+            bL.setAttribute('d','M116,67 Q123,65 130,68'); bR.setAttribute('d','M150,68 Q157,65 164,67'); m.setAttribute('d','M131,98 Q140,91 149,98'); h.setAttribute('transform','rotate(-6 140 76)');
           }} else if (nms.includes('เศร้า') || nms.includes('เจ็บ') || nms.includes('ไม่สบาย')) {{
-            bL.setAttribute('d','M115,69 Q123,64 131,63'); bR.setAttribute('d','M149,63 Q157,64 165,69'); m.setAttribute('d','M128,100 Q140,91 152,100');
+            bL.setAttribute('d','M116,69 Q123,64 130,63'); bR.setAttribute('d','M150,63 Q157,64 164,69'); m.setAttribute('d','M129,100 Q140,91 151,100');
           }} else {{
-            bL.setAttribute('d','M115,66 Q123,62 131,66'); bR.setAttribute('d','M149,66 Q157,62 165,66'); m.setAttribute('d','M128,94 Q140,102 152,94');
+            bL.setAttribute('d','M116,66 Q123,63 130,66'); bR.setAttribute('d','M150,66 Q157,63 164,66'); m.setAttribute('d','M129,94 Q140,101 151,94');
           }}
         }}
 
@@ -368,6 +386,7 @@ def render_avatar_3d_stage(result: dict, speed: float):
           document.getElementById('rightHandGroup').setAttribute('transform', `translate(${{p.rh[0]}},${{p.rh[1]}})`);
           setFingers('lf', p.ls || 'open');
           setFingers('rf', p.rs || 'open');
+          document.getElementById('handBadge').textContent = 'รูปมือขวา: ' + (SHAPE_LABELS[p.rs] || 'กาง 5 นิ้ว');
 
           const label = s.mode === 'SIGN' ? `${{s.word}} (${{s.gloss}})` : `สะกด '${{s.word}}'`;
           document.getElementById('stepLine').textContent = `${{label}} (${{idx + 1}}/${{steps.length}}) · สีหน้า: ${{s.nms}}`;
@@ -400,7 +419,7 @@ def render_avatar_3d_stage(result: dict, speed: float):
     </body>
     </html>
     """
-    components.html(html_code, height=440)
+    components.html(html_code, height=450)
 
 if "current_text" not in st.session_state:
     st.session_state.current_text = "วันนี้เราจะมาเรียนเรื่องสูตรคูณ"
@@ -439,18 +458,9 @@ with col_left:
 
     with tab_yt:
         yt_url = st.text_input("วางลิงก์วิดีโอ YouTube หรือ TikTok:", placeholder="https://youtu.be/...")
-        cookie_upload = st.file_uploader(
-            "แนบไฟล์ cookies.txt ชั่วคราว (ถ้าไม่ได้ตั้งค่า YOUTUBE_COOKIES ใน Secrets)",
-            type=["txt"],
-            key="yt_cookies"
-        )
         if st.button("🤟 ดึงคำบรรยายและแปล", key="btn_yt", type="primary"):
             cookie_path = None
-            if cookie_upload is not None:
-                with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as ctmp:
-                    ctmp.write(cookie_upload.read())
-                    cookie_path = ctmp.name
-            elif "YOUTUBE_COOKIES" in st.secrets:
+            if "YOUTUBE_COOKIES" in st.secrets:
                 with tempfile.NamedTemporaryFile(delete=False, suffix=".txt", mode="w", encoding="utf-8") as ctmp:
                     ctmp.write(st.secrets["YOUTUBE_COOKIES"])
                     cookie_path = ctmp.name
@@ -485,18 +495,13 @@ with col_left:
                         if full_text:
                             st.session_state.current_text = full_text
                         else:
-                            with st.spinner("ไม่พบซับ กำลังลองดาวน์โหลดเสียง..."):
+                            with st.spinner("กำลังดึงเสียงจากวิดีโอ..."):
                                 ap = None
                                 try:
                                     ap = download_audio_with_ytdlp(yt_url, cookie_path)
                                     st.session_state.current_text = transcribe_audio_file(ap)
                                 except Exception:
-                                    st.warning(
-                                        "YouTube บล็อก IP ของเซิร์ฟเวอร์ Streamlit Cloud (Bot Check/403)\n\n"
-                                        "• แนะนำให้เพิ่ม `YOUTUBE_COOKIES` ใน Streamlit Secrets (ครั้งเดียวจบ) "
-                                        "หรือแนบไฟล์ `cookies.txt` ชั่วคราวด้านบน\n"
-                                        "• หรือดาวน์โหลดเสียง (.mp3/.m4a) ไปใส่ในแท็บ **'อัปโหลดไฟล์'** / ใช้ **'อัดเสียงสด'**"
-                                    )
+                                    st.warning("ไม่สามารถดึงข้อมูลจากลิงก์ YouTube นี้ได้ในขณะนี้ ลองใช้แท็บ 'อัดเสียงสด' หรือ 'อัปโหลดไฟล์' แทนครับ")
                                 finally:
                                     if ap and os.path.exists(ap): os.remove(ap)
             finally:
