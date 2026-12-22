@@ -125,7 +125,6 @@ def download_audio_with_ytdlp(url: str, cookie_file_path: str = None) -> str:
     raise RuntimeError("ไม่สามารถแปลงไฟล์เสียงจากลิงก์นี้ได้")
 
 def render_avatar_3d_stage(result: dict, speed: float):
-    """โมเดลตัวละครมีครบ 5 นิ้วทั้งสองมือ + บังคับเปลี่ยนท่าไม่ให้ค้างทุกคำ"""
     steps = result.get("steps", [])
     steps_json = json.dumps(steps, ensure_ascii=False)
     orig_text = json.dumps(result.get("original", ""), ensure_ascii=False)
@@ -323,7 +322,6 @@ def render_avatar_3d_stage(result: dict, speed: float):
         }};
 
         function pickPose(s, i) {{
-          // ถ้ามีท่าตรงในคลังก็ใช้เลย แต่ถ้าเป็น fingerspell หรือท่าซ้ำ ให้หมุนเวียนท่าจากตัวอักษรของคำ + ลำดับคำ
           if (s.pose && POSES[s.pose] && s.pose !== 'fingerspell' && s.pose !== 'chest_center') {{
             return POSES[s.pose];
           }}
@@ -442,7 +440,7 @@ with col_left:
     with tab_yt:
         yt_url = st.text_input("วางลิงก์วิดีโอ YouTube หรือ TikTok:", placeholder="https://youtu.be/...")
         cookie_upload = st.file_uploader(
-            "ถ้า YouTube บล็อก IP ให้แนบไฟล์ cookies.txt ชั่วคราวที่นี่ (ไม่บันทึกลง GitHub)",
+            "แนบไฟล์ cookies.txt ชั่วคราว (ถ้าไม่ได้ตั้งค่า YOUTUBE_COOKIES ใน Secrets)",
             type=["txt"],
             key="yt_cookies"
         )
@@ -451,6 +449,10 @@ with col_left:
             if cookie_upload is not None:
                 with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as ctmp:
                     ctmp.write(cookie_upload.read())
+                    cookie_path = ctmp.name
+            elif "YOUTUBE_COOKIES" in st.secrets:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".txt", mode="w", encoding="utf-8") as ctmp:
+                    ctmp.write(st.secrets["YOUTUBE_COOKIES"])
                     cookie_path = ctmp.name
             try:
                 if "tiktok.com" in yt_url:
@@ -490,11 +492,10 @@ with col_left:
                                     st.session_state.current_text = transcribe_audio_file(ap)
                                 except Exception:
                                     st.warning(
-                                        "YouTube บล็อก IP ของเซิร์ฟเวอร์ Streamlit Cloud (Bot Check/403) "
-                                        "วิธีที่ใช้งานได้แน่นอนคือ:\n"
-                                        "1. แนบไฟล์ `cookies.txt` ชั่วคราวในช่องด้านบน\n"
-                                        "2. ดาวน์โหลดเสียง (.mp3/.m4a) ไปใส่ในแท็บ **'อัปโหลดไฟล์'**\n"
-                                        "3. เปิดคลิปแล้วอัดผ่านแท็บ **'อัดเสียงสด'**"
+                                        "YouTube บล็อก IP ของเซิร์ฟเวอร์ Streamlit Cloud (Bot Check/403)\n\n"
+                                        "• แนะนำให้เพิ่ม `YOUTUBE_COOKIES` ใน Streamlit Secrets (ครั้งเดียวจบ) "
+                                        "หรือแนบไฟล์ `cookies.txt` ชั่วคราวด้านบน\n"
+                                        "• หรือดาวน์โหลดเสียง (.mp3/.m4a) ไปใส่ในแท็บ **'อัปโหลดไฟล์'** / ใช้ **'อัดเสียงสด'**"
                                     )
                                 finally:
                                     if ap and os.path.exists(ap): os.remove(ap)
