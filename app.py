@@ -9,21 +9,48 @@ import yt_dlp
 from youtube_transcript_api import YouTubeTranscriptApi
 import whisper
 
+# ตั้งค่าหน้าเว็บให้รองรับหน้าจอ iPad/แท็บเล็ต และคอมพิวเตอร์อย่างพอดี
 st.set_page_config(
     page_title="ED-PULSE | เว็บเรียนรู้วิดีโอและภาษามือ 3D",
     page_icon="🤟",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
+# ปรับ CSS ให้เข้ากับหน้าจอทุกขนาด (Responsive) และไม่ให้บีบอัดจนล้น
 st.markdown("""
 <style>
     .main { background-color: #F8FAFC; }
-    .stButton>button { border-radius: 10px; font-weight: 600; }
-    .stTextArea textarea { font-size: 15px; line-height: 1.6; border-radius: 10px; }
+    div[data-testid="column"] {
+        padding: 10px;
+        background: white;
+        border-radius: 12px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        margin-bottom: 15px;
+    }
+    .stButton>button {
+        border-radius: 8px;
+        font-weight: 600;
+        width: 100%;
+    }
+    .stTextArea textarea {
+        font-size: 15px;
+        line-height: 1.5;
+        border-radius: 8px;
+    }
+    .badge-info {
+        background-color: #E0F2FE;
+        color: #0369A1;
+        padding: 6px 12px;
+        border-radius: 6px;
+        font-size: 13px;
+        font-weight: 500;
+        margin-bottom: 8px;
+    }
 </style>
 """, unsafe_allow_html=True)
 
-# ---------------- คลังคำศัพท์ภาษามือไทย (จากโค้ดของคุณ) ----------------
+# ---------------- คลังคำศัพท์ภาษามือไทย TSL_DICT ----------------
 TSL_DICT = {
     # --- การทักทาย / มารยาท ---
     "สวัสดี": ("HELLO", "greet", "ยิ้ม", "ยกมือขวาแตะข้างขมับแล้วยิ้ม"),
@@ -79,7 +106,7 @@ TSL_DICT = {
     "บ้าน": ("HOME", "roof", "ปกติ", "ทำมือรูปหลังคาบ้าน"),
     "โรงเรียน": ("SCHOOL", "roof", "ปกติ", "ทำมือรูปหลังคา/อาคาร"),
 
-    # --- อารมณ์ / ความรู้สึก / คำตอบรับ-ปฏิเสธ ---
+    # --- อารมณ์ / ความรู้สึก ---
     "รัก": ("LOVE", "heart", "ยิ้ม", "ทำมือ 🤟 ทั้งสองข้างระดับอก"),
     "ชอบ": ("LIKE", "heart", "ยิ้ม", "วางมือใกล้หัวใจแล้วยิ้ม"),
     "ดี": ("GOOD", "thumb_up", "ยิ้ม", "ชูนิ้วโป้งขวา"),
@@ -168,40 +195,50 @@ def get_video_id(url):
     match = re.search(r"(?:v=|\/|youtu\.be\/)([0-9A-Za-z_-]{11})", url)
     return match.group(1) if match else None
 
+# ฟังก์ชันดึงคำบรรยาย YouTube ด้วยระบบ Fallback พิเศษ (ป้องกัน Bot Block บน Cloud)
 def fetch_youtube_text(url, cookies_path=None):
     video_id = get_video_id(url)
     if not video_id:
         return None, "ลิงก์ YouTube ไม่ถูกต้อง"
 
-    for base in ["https://pipedapi.kavin.rocks", "https://api.piped.yt", "https://pipedapi.adminforge.de"]:
+    # วิธีที่ 1: ดึงผ่าน API ภายนอก (Invidious / Piped) ที่ไม่แชร์ IP กับ Cloud
+    proxies_api = [
+        f"https://pipedapi.kavin.rocks/streams/{video_id}",
+        f"https://api.piped.yt/streams/{video_id}",
+        f"https://pipedapi.adminforge.de/streams/{video_id}"
+    ]
+    for api_url in proxies_api:
         try:
-            r = requests.get(f"{base}/streams/{video_id}", timeout=6)
+            r = requests.get(api_url, timeout=5)
             if r.status_code == 200:
                 subs = r.json().get("subtitles", [])
                 target = next((s for s in subs if s.get("code", "").startswith("th")), None) or \
                          next((s for s in subs if s.get("code", "").startswith("en")), None)
                 if target and target.get("url"):
-                    sub_res = requests.get(target["url"], timeout=6)
+                    sub_res = requests.get(target["url"], timeout=5)
                     if sub_res.status_code == 200:
                         lines = [
                             ln.strip() for ln in sub_res.text.splitlines()
                             if ln.strip() and "-->" not in ln and not ln.strip().isdigit() and ln.strip() != "WEBVTT"
                         ]
-                        clean = " ".join(lines)
-                        if len(clean) > 5:
-                            return clean, f"ดึงคำบรรยายสำเร็จ (ผ่าน Proxy: {base})"
+                        clean_text = " ".join(lines)
+                        if len(clean_text) > 5:
+                            return clean_text, "ดึงคำบรรยายสำเร็จผ่าน API Bypass!"
         except Exception:
             continue
 
+    # วิธีที่ 2: YouTube Transcript API
     try:
         transcript = YouTubeTranscriptApi.get_transcript(video_id, languages=['th', 'en'])
-        return " ".join([t['text'] for t in transcript]), "ดึงคำบรรยายสำเร็จ (Transcript API)"
+        return " ".join([t['text'] for t in transcript]), "ดึงสำเร็จผ่าน Transcript API"
     except Exception:
         pass
 
+    # วิธีที่ 3: ดึงผ่าน yt-dlp พร้อมจำลอง Android client
     ydl_opts = {
-        'quiet': True, 'no_warnings': True,
-        'extractor_args': {'youtube': {'player_client': ['android', 'tv_embedded', 'ios']}},
+        'quiet': True,
+        'no_warnings': True,
+        'extractor_args': {'youtube': {'player_client': ['android', 'tv_embedded']}},
         'format': 'bestaudio/best',
     }
     if cookies_path:
@@ -213,13 +250,14 @@ def fetch_youtube_text(url, cookies_path=None):
                 info = ydl.extract_info(url, download=True)
                 audio_file = ydl.prepare_filename(info)
             res = load_whisper_model().transcribe(audio_file, language="th")
-            return res["text"], "ถอดเสียงสำเร็จ (yt-dlp + Whisper)"
+            return res["text"], "ถอดเสียงจากวิดีโอสำเร็จ!"
     except Exception:
         return None, (
-            "YouTube บล็อก IP ของ Streamlit Cloud ในขณะนี้ครับ แนะนำให้: "
-            "1) คัดลอกคำบรรยายใต้คลิปมาวางในแท็บ 'พิมพ์/วางซับเอง' หรือ "
-            "2) อัปโหลดไฟล์วิดีโอ/เสียง หรือ "
-            "3) แนบไฟล์ cookies.txt"
+            "⚠️ YouTube บล็อก IP ของ Streamlit Cloud เนื่องจากตรวจพบ Bot\n"
+            "แนะนำวิธีที่ง่ายและเร็วที่สุด:\n"
+            "1. คัดลอกคำบรรยายจาก YouTube มาวางในแท็บ 'พิมพ์/วางซับเอง'\n"
+            "2. อัปโหลดไฟล์วิดีโอ/เสียงในแท็บ 'อัปโหลดไฟล์'\n"
+            "3. รันโปรเจกต์บนเครื่องตัวเอง (Local) จะไม่โดนบล็อกครับ"
         )
 
 def generate_srt(text):
@@ -227,10 +265,10 @@ def generate_srt(text):
     chunks = [" ".join(words[i:i+6]) for i in range(0, len(words), 6)]
     return "".join(f"{i}\n00:00:{(i-1)*3:02d},000 --> 00:00:{i*3:02d},000\n{c}\n\n" for i, c in enumerate(chunks, 1))
 
-# ---------------- 3D Avatar (รองรับทุก Pose + NMS + Hint จาก TSL_DICT) ----------------
+# ---------------- 3D Avatar (Three.js) ----------------
 def render_3d_avatar(steps_data, speed_mult=1.0):
     if not steps_data:
-        steps_data = [{"word": "พร้อมแสดง", "gloss": "READY", "mode": "SIGN", "pose": "idle", "nms": "ปกติ", "hint": "พิมพ์ข้อความเพื่อเริ่มแปล"}]
+        steps_data = [{"word": "พร้อมแสดง", "gloss": "READY", "mode": "SIGN", "pose": "idle", "nms": "ปกติ", "hint": "ป้อนข้อความเพื่อแปล"}]
     steps_json = json.dumps(steps_data, ensure_ascii=False)
 
     html_code = f"""
@@ -241,33 +279,33 @@ def render_3d_avatar(steps_data, speed_mult=1.0):
         <style>
             body {{ margin: 0; overflow: hidden; background: #090D16; font-family: sans-serif; }}
             #top-bar {{
-                position: absolute; top: 12px; left: 12px; right: 12px;
+                position: absolute; top: 10px; left: 10px; right: 10px;
                 display: flex; justify-content: space-between; align-items: center;
                 pointer-events: none;
             }}
             .badge {{
-                background: rgba(14, 165, 233, 0.9); color: white; font-size: 12px;
-                font-weight: bold; padding: 5px 12px; border-radius: 6px;
+                background: rgba(14, 165, 233, 0.9); color: white; font-size: 11px;
+                font-weight: bold; padding: 4px 10px; border-radius: 5px;
             }}
-            #controls {{ pointer-events: auto; display: flex; gap: 6px; }}
+            #controls {{ pointer-events: auto; display: flex; gap: 5px; }}
             button {{
                 background: rgba(30, 41, 59, 0.92); color: #F8FAFC;
-                border: 1px solid #475569; border-radius: 6px;
-                padding: 5px 12px; cursor: pointer; font-size: 12px; font-weight: bold;
+                border: 1px solid #475569; border-radius: 5px;
+                padding: 4px 10px; cursor: pointer; font-size: 11px; font-weight: bold;
             }}
             button:hover {{ background: #334155; }}
             #info {{
-                position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+                position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
                 background: rgba(15, 23, 42, 0.93); color: #F8FAFC;
-                padding: 10px 22px; border-radius: 14px; font-size: 16px;
+                padding: 8px 18px; border-radius: 12px; font-size: 15px;
                 border: 1.5px solid #38BDF8; text-align: center;
-                min-width: 300px; max-width: 90%;
-                box-shadow: 0 4px 24px rgba(0,0,0,0.5);
+                min-width: 260px; max-width: 90%;
+                box-shadow: 0 4px 20px rgba(0,0,0,0.5);
             }}
-            #hint-display {{ font-size: 12px; color: #94A3B8; margin-top: 4px; }}
+            #hint-display {{ font-size: 11px; color: #94A3B8; margin-top: 3px; }}
             #nms-badge {{
-                display: inline-block; margin-left: 8px; padding: 2px 8px;
-                border-radius: 999px; font-size: 11px; background: #1E3A8A; color: #BAE6FD;
+                display: inline-block; margin-left: 6px; padding: 1px 6px;
+                border-radius: 999px; font-size: 10px; background: #1E3A8A; color: #BAE6FD;
             }}
         </style>
         <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -282,7 +320,7 @@ def render_3d_avatar(steps_data, speed_mult=1.0):
             </div>
         </div>
         <div id="info">
-            <div><strong id="word-display" style="color:#38BDF8;">...</strong> <span id="gloss-display" style="font-size:13px; color:#E2E8F0;"></span> <span id="nms-badge">ปกติ</span></div>
+            <div><strong id="word-display" style="color:#38BDF8;">...</strong> <span id="gloss-display" style="font-size:12px; color:#E2E8F0;"></span> <span id="nms-badge">ปกติ</span></div>
             <div id="hint-display">...</div>
         </div>
         <script>
@@ -290,8 +328,8 @@ def render_3d_avatar(steps_data, speed_mult=1.0):
             const scene = new THREE.Scene();
             scene.background = new THREE.Color(0x090D16);
 
-            const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
-            camera.position.set(0, 1.38, 2.75);
+            const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 1.40, 2.65);
             camera.lookAt(0, 1.30, 0);
 
             const renderer = new THREE.WebGLRenderer({{ antialias: true }});
@@ -394,117 +432,116 @@ def render_3d_avatar(steps_data, speed_mult=1.0):
             const rightArm = createArm(true);
             const leftArm = createArm(false);
 
-            // คลังท่า POSES ครบทุกชื่อท่าใน TSL_DICT
             const POSES = {{
                 idle: {{
                     rS: [-0.25, 0.0, -0.18], rE: [-0.65, 0.0, 0.0], rH: [0.0, 0.0, 0.0], rF: [0.1, 0.1, 0.1, 0.1, 0.1],
                     lS: [-0.25, 0.0,  0.18], lE: [-0.65, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                greet: {{ // ยกมือขวาแตะข้างขมับ
+                greet: {{
                     rS: [-1.35, -0.1, -0.35], rE: [-1.20, 0.30, 0.0], rH: [0.0, 0.3, 0.0], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-0.25,  0.0,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                thank: {{ // แบมือขวาแตะอกแล้วเคลื่อนออกด้านหน้า
+                thank: {{
                     rS: [-0.75, 0.25, -0.20], rE: [-1.20, 0.35, 0.0], rH: [0.25, 0.6, 0.0], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-0.25, 0.00,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                thank_big: {{ // สองมือแตะอก/พนม
+                thank_big: {{
                     rS: [-0.70,  0.35, -0.20], rE: [-1.30,  0.55, 0.0], rH: [0.2,  1.35, 0.0], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-0.70, -0.35,  0.20], lE: [-1.30, -0.55, 0.0], lH: [0.2, -1.35, 0.0], lF: [0.0, 0.0, 0.0, 0.0, 0.0]
                 }},
-                sorry: {{ // กำมือขวาแตะอกวนกลม
+                sorry: {{
                     rS: [-0.65, 0.30, -0.18], rE: [-1.45, 0.50, 0.0], rH: [0.0, 1.2, 0.0], rF: [1.2, 1.3, 1.3, 1.3, 1.3],
                     lS: [-0.25, 0.00,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                happy: {{ // ยกสองมือขึ้นยิ้มแย้ม
+                happy: {{
                     rS: [-1.15, -0.1, -0.45], rE: [-0.85, 0.0, 0.0], rH: [0.0, 0.0, 0.0], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-1.15,  0.1,  0.45], lE: [-0.85, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.0, 0.0, 0.0, 0.0, 0.0]
                 }},
-                thumb_up: {{ // ชูนิ้วโป้งขวา
+                thumb_up: {{
                     rS: [-0.95, 0.0, -0.25], rE: [-0.95, 0.0, 0.0], rH: [0.0, 0.0, 0.0], rF: [0.0, 1.35, 1.35, 1.35, 1.35],
                     lS: [-0.25, 0.0,  0.18], lE: [-0.65, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                touch_forehead: {{ // ยกมือขวาแตะหน้าผาก
+                touch_forehead: {{
                     rS: [-1.45, 0.1, -0.25], rE: [-1.25, 0.35, 0.0], rH: [0.1, 0.6, 0.0], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-0.25, 0.0,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                point_self: {{ // ชี้เข้าหาตัวเองที่กลางอก
+                point_self: {{
                     rS: [-0.60, 0.20, -0.18], rE: [-1.55, 0.45, 0.0], rH: [0.0, 2.2, 0.0], rF: [1.0, 0.0, 1.4, 1.4, 1.4],
                     lS: [-0.25, 0.00,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                chest_center: {{ // รวมมือระดับอก
+                chest_center: {{
                     rS: [-0.70,  0.22, -0.20], rE: [-1.10,  0.30, 0.0], rH: [0.3,  0.4, 0.0], rF: [0.1, 0.1, 0.1, 0.1, 0.1],
                     lS: [-0.70, -0.22,  0.20], lE: [-1.10, -0.30, 0.0], lH: [0.3, -0.4, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                point_front: {{ // ชี้ออกไปด้านหน้าตรงๆ
+                point_front: {{
                     rS: [-1.15, 0.0, -0.10], rE: [-0.40, 0.0, 0.0], rH: [0.1, 0.0, 0.0], rF: [1.0, 0.0, 1.4, 1.4, 1.4],
                     lS: [-0.25, 0.0,  0.18], lE: [-0.65, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                point_side: {{ // ชี้ไปด้านข้าง
+                point_side: {{
                     rS: [-0.85, -0.55, -0.65], rE: [-0.35, 0.0, 0.0], rH: [0.0, 0.0, 0.0], rF: [1.0, 0.0, 1.4, 1.4, 1.4],
                     lS: [-0.25,  0.00,  0.18], lE: [-0.65, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                touch_shoulder: {{ // มือขวาแตะไหล่ซ้าย
+                touch_shoulder: {{
                     rS: [-0.85, 0.55, -0.10], rE: [-1.35, 0.35, 0.0], rH: [0.2, 0.6, 0.0], rF: [0.2, 0.1, 0.1, 0.1, 0.1],
                     lS: [-0.25, 0.00,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                heart: {{ // ท่าหัวใจ / รัก 🤟
+                heart: {{
                     rS: [-0.75,  0.25, -0.22], rE: [-1.15,  0.35, 0.0], rH: [0.0,  0.2, 0.0], rF: [0.0, 0.0, 1.35, 1.35, 0.0],
                     lS: [-0.75, -0.25,  0.22], lE: [-1.15, -0.35, 0.0], lH: [0.0, -0.2, 0.0], lF: [0.0, 0.0, 1.35, 1.35, 0.0]
                 }},
-                time_now: {{ // ชี้สองมือลงด้านหน้าลำตัว
+                time_now: {{
                     rS: [-0.45,  0.10, -0.25], rE: [-0.55, 0.0, 0.0], rH: [-0.4, 0.0, 0.0], rF: [1.0, 0.0, 1.3, 1.3, 1.3],
                     lS: [-0.45, -0.10,  0.25], lE: [-0.55, 0.0, 0.0], lH: [-0.4, 0.0, 0.0], lF: [1.0, 0.0, 1.3, 1.3, 1.3]
                 }},
-                time_forward: {{ // โบก/เคลื่อนมือไปด้านหน้า
+                time_forward: {{
                     rS: [-1.05, 0.0, -0.20], rE: [-0.55, 0.0, 0.0], rH: [0.3, 0.0, 0.0], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-0.25, 0.0,  0.18], lE: [-0.65, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                time_back: {{ // ชูนิ้วโป้งชี้ข้ามไหล่ไปด้านหลัง
+                time_back: {{
                     rS: [-1.15, -0.25, -0.35], rE: [-1.25, -0.3, 0.0], rH: [0.0, -0.5, 0.0], rF: [0.0, 1.3, 1.3, 1.3, 1.3],
                     lS: [-0.25,  0.00,  0.18], lE: [-0.65,  0.0, 0.0], lH: [0.0,  0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                wrist_tap: {{ // แตะข้อมือซ้ายเหมือนดูนาฬิกา
+                wrist_tap: {{
                     rS: [-0.75,  0.25, -0.18], rE: [-1.15,  0.30, 0.0], rH: [0.2, 0.0, 0.0], rF: [1.0, 0.0, 1.3, 1.3, 1.3],
                     lS: [-0.75, -0.20,  0.18], lE: [-1.10, -0.30, 0.0], lH: [0.6, 0.0, 0.0], lF: [0.2, 0.2, 0.2, 0.2, 0.2]
                 }},
-                nod: {{ // กำมือขวาแล้วพยักหน้า
+                nod: {{
                     rS: [-0.95, 0.0, -0.25], rE: [-0.95, 0.0, 0.0], rH: [0.0, 0.0, 0.0], rF: [1.1, 1.2, 1.2, 1.2, 1.2],
                     lS: [-0.25, 0.0,  0.18], lE: [-0.65, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                negate: {{ // กางมือสองข้างแล้วส่ายหน้า
+                negate: {{
                     rS: [-0.90, -0.15, -0.45], rE: [-0.70, 0.0, 0.0], rH: [0.0, 0.0, 0.0], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-0.90,  0.15,  0.45], lE: [-0.70, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.0, 0.0, 0.0, 0.0, 0.0]
                 }},
-                question: {{ // ยกนิ้วชี้ขึ้นด้านหน้าพร้อมเลิกคิ้ว
+                question: {{
                     rS: [-1.15, -0.10, -0.25], rE: [-0.85, 0.0, 0.0], rH: [0.0, 0.0, 0.0], rF: [1.0, 0.45, 1.4, 1.4, 1.4],
                     lS: [-0.25,  0.00,  0.18], lE: [-0.65, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                rotate_both: {{ // หมุนสองมือสลับกันระดับอก
+                rotate_both: {{
                     rS: [-0.75,  0.15, -0.28], rE: [-1.00,  0.20, 0.0], rH: [0.0, 0.0, 0.0], rF: [0.3, 0.3, 0.3, 0.3, 0.3],
                     lS: [-0.75, -0.15,  0.28], lE: [-1.00, -0.20, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.3, 0.3, 0.3, 0.3, 0.3]
                 }},
-                touch_nose: {{ // ชี้ใกล้ดวงตา/จมูก
+                touch_nose: {{
                     rS: [-1.30, 0.10, -0.18], rE: [-1.35, 0.35, 0.0], rH: [0.0, 0.2, 0.0], rF: [1.0, 0.0, 1.3, 1.3, 1.3],
                     lS: [-0.25, 0.00,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                touch_ear_mouth: {{ // ชี้ไปที่ข้างใบหู
+                touch_ear_mouth: {{
                     rS: [-1.25, -0.15, -0.32], rE: [-1.35, 0.10, 0.0], rH: [0.0, 0.0, 0.0], rF: [1.0, 0.0, 1.3, 1.3, 1.3],
                     lS: [-0.25,  0.00,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                touch_mouth: {{ // แตะปาก
+                touch_mouth: {{
                     rS: [-1.15, 0.15, -0.18], rE: [-1.40, 0.40, 0.0], rH: [0.0, 0.4, 0.0], rF: [0.4, 0.1, 0.2, 0.3, 0.4],
                     lS: [-0.25, 0.00,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }},
-                roof: {{ // ทำมือรูปหลังคาบ้าน
+                roof: {{
                     rS: [-1.10,  0.25, -0.25], rE: [-1.05,  0.35, 0.0], rH: [0.0,  0.3, 0.65], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-1.10, -0.25,  0.25], lE: [-1.05, -0.35, 0.0], lH: [0.0, -0.3, -0.65], lF: [0.0, 0.0, 0.0, 0.0, 0.0]
                 }},
-                raise_high: {{ // ยกสองมือขึ้นสูง
+                raise_high: {{
                     rS: [-1.85, -0.10, -0.35], rE: [-0.45, 0.0, 0.0], rH: [0.0, 0.0, 0.0], rF: [0.0, 0.0, 0.0, 0.0, 0.0],
                     lS: [-1.85,  0.10,  0.35], lE: [-0.45, 0.0, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.0, 0.0, 0.0, 0.0, 0.0]
                 }},
-                fingerspell: {{ // ท่าสะกดนิ้วมือด้านหน้า
+                fingerspell: {{
                     rS: [-0.95, 0.0, -0.28], rE: [-0.95, 0.15, 0.0], rH: [0.0, 0.0, 0.0], rF: [0.2, 0.0, 0.6, 0.8, 0.2],
                     lS: [-0.25, 0.0,  0.18], lE: [-0.65, 0.00, 0.0], lH: [0.0, 0.0, 0.0], lF: [0.1, 0.1, 0.1, 0.1, 0.1]
                 }}
@@ -560,7 +597,6 @@ def render_3d_avatar(steps_data, speed_mult=1.0):
                 applyPose(rightArm, p.rS, p.rE, p.rH, p.rF, 0.09);
                 applyPose(leftArm, p.lS, p.lE, p.lH, p.lF, 0.09);
 
-                // Animation เสริมเฉพาะท่า (หมุนมือ / วนอก)
                 if (step.pose === "rotate_both") {{
                     rightArm.hand.rotation.z += Math.sin(t * 6) * 0.12;
                     leftArm.hand.rotation.z -= Math.sin(t * 6) * 0.12;
@@ -568,7 +604,6 @@ def render_3d_avatar(steps_data, speed_mult=1.0):
                     rightArm.shoulder.rotation.z += Math.sin(t * 5) * 0.04;
                 }}
 
-                // สีหน้า / ศีรษะ (NMS)
                 let headX = 0, headY = 0;
                 if (step.nms === "ส่ายหน้า") headY = Math.sin(t * 6) * 0.18;
                 else if (step.pose === "nod") headX = Math.sin(t * 5) * 0.12;
@@ -591,24 +626,25 @@ def render_3d_avatar(steps_data, speed_mult=1.0):
     </body>
     </html>
     """
-    components.html(html_code, height=470)
+    components.html(html_code, height=480, scrolling=False)
 
-# ---------------- หน้าเว็บ ----------------
+# ---------------- UI ส่วนแสดงผล ----------------
 st.title("🤟 ED-PULSE: เว็บเรียนรู้วิดีโอและแปลภาษามือ 3D")
-st.caption("เชื่อมต่อคลังคำศัพท์ TSL_DICT ครบทุกท่า พร้อมแสดง Gloss, สีหน้า (NMS) และคำแนะนำ")
+st.caption("ระบบเรียนรู้ดิจิทัล UDL เพื่อผู้บกพร่องทางการได้ยิน • คลังคำศัพท์ TSL_DICT • รองรับหน้าจอคอมและแท็บเล็ต")
 
-col_l, col_r = st.columns([1.05, 1.0], gap="large")
+col_l, col_r = st.columns([1.0, 1.0], gap="medium")
 
 with col_l:
-    st.subheader("1️⃣ เลือกแหล่งข้อมูล")
+    st.markdown("### 1️⃣ เลือกแหล่งข้อมูล")
     tab_yt, tab_file, tab_text = st.tabs(["🔗 ลิงก์ YouTube", "📁 อัปโหลดวิดีโอ/เสียง", "✍️ พิมพ์/วางซับเอง"])
 
     with tab_yt:
         yt_url = st.text_input("วางลิงก์ YouTube", placeholder="https://www.youtube.com/watch?v=...")
-        cookie_file = st.file_uploader("ตัวช่วยเสริม (ถ้าโดนบล็อก): อัปโหลด cookies.txt", type=["txt"])
-        if st.button("ดึงข้อความจาก YouTube", type="primary", use_container_width=True):
+        cookie_file = st.file_uploader("ตัวช่วย: อัปโหลด cookies.txt (กรณี YouTube บล็อก)", type=["txt"])
+        
+        if st.button("ดึงข้อความจาก YouTube", type="primary"):
             if yt_url:
-                with st.spinner("กำลังดึงข้อมูลผ่าน Proxy และระบบกันบล็อก..."):
+                with st.spinner("กำลังลองดึงข้อมูลผ่านระบบ Proxy..."):
                     c_path = None
                     if cookie_file:
                         with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as cf:
@@ -623,10 +659,12 @@ with col_l:
                         st.success(msg)
                     else:
                         st.warning(msg)
+            else:
+                st.error("กรุณาวางลิงก์ YouTube ก่อนครับ")
 
     with tab_file:
-        up = st.file_uploader("อัปโหลด MP4, MP3, WAV, M4A (ไม่โดน YouTube บล็อก 100%)", type=["mp4", "mp3", "wav", "m4a"])
-        if up and st.button("ถอดเสียงภาษาไทยด้วย Whisper", type="primary", use_container_width=True):
+        up = st.file_uploader("อัปโหลดไฟล์ MP4, MP3, WAV, M4A", type=["mp4", "mp3", "wav", "m4a"])
+        if up and st.button("ถอดเสียงภาษาไทยด้วย Whisper", type="primary"):
             with st.spinner("กำลังถอดเสียงภาษาไทย..."):
                 with tempfile.NamedTemporaryFile(delete=False, suffix=f".{up.name.split('.')[-1]}") as tmp:
                     tmp.write(up.read())
@@ -638,25 +676,27 @@ with col_l:
                 st.success("ถอดเสียงเรียบร้อย!")
 
     with tab_text:
-        manual = st.text_area("วางข้อความหรือซับไตเติลที่ต้องการแปล", value=st.session_state.full_text, height=110)
-        if st.button("แสดงภาษามือจากข้อความนี้", type="primary", use_container_width=True):
+        manual = st.text_area("วางข้อความ หรือ ซับไตเติลที่คัดลอกมาจาก YouTube", value=st.session_state.full_text, height=120)
+        if st.button("แสดงภาษามือจากข้อความนี้", type="primary"):
             st.session_state.full_text = manual
             st.session_state.sign_queue = manual
 
-    st.subheader("2️⃣ ตรวจสอบข้อความ & โหลดซับ")
-    edited = st.text_area("แก้ไขข้อความให้ตรงใจ:", value=st.session_state.full_text, height=110)
+    st.markdown("### 2️⃣ ตรวจสอบข้อความ & ดาวน์โหลดซับ")
+    edited = st.text_area("แก้ไขข้อความให้ตรงกับเนื้อหาที่ต้องการ:", value=st.session_state.full_text, height=100)
     c1, c2 = st.columns(2)
     with c1:
-        if st.button("อัปเดตท่าทาง", use_container_width=True):
+        if st.button("🔄 อัปเดตท่าทาง", use_container_width=True):
             st.session_state.sign_queue = edited
     with c2:
         if edited:
             st.download_button("⬇️ โหลดไฟล์ .SRT", data=generate_srt(edited), file_name="edpulse.srt", mime="text/plain", use_container_width=True)
 
 with col_r:
-    st.subheader("3️⃣ อวตารภาษามือ 3D")
+    st.markdown("### 3️⃣ อวตารภาษามือ 3D (Smooth Animation)")
     result_tsl = convert_thai_to_tsl_gloss(st.session_state.sign_queue)
     if result_tsl["gloss_sequence"]:
-        st.caption(f"**ลำดับคำ (Gloss):** {result_tsl['gloss_sequence']}")
+        st.markdown(f"<div class='badge-info'><b>ลำดับคำ (Gloss):</b> {result_tsl['gloss_sequence']}</div>", unsafe_allow_html=True)
+    
     speed = st.slider("ปรับความเร็วท่าทาง (ช้า ↔ เร็ว)", 0.5, 2.0, 1.0, 0.1)
     render_3d_avatar(result_tsl["steps"], speed_mult=speed)
+    st.caption("💡 รองรับคลังคำศัพท์ TSL_DICT 40+ คำ เช่น: สวัสดี, ขอบคุณ, เข้าใจ, ไม่เข้าใจ, เรียน, สอน, ครู, นักเรียน")
