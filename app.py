@@ -89,7 +89,7 @@ def transcribe_audio_file(file_path: str) -> str:
     segments, _ = model.transcribe(file_path, language="th")
     return " ".join([seg.text.strip() for seg in segments])
 
-def download_audio_with_ytdlp(url: str) -> str:
+def download_audio_with_ytdlp(url: str, cookie_file_path: str = None) -> str:
     tmp_dir = tempfile.mkdtemp()
     out_tmpl = os.path.join(tmp_dir, "audio.%(ext)s")
     ydl_opts = {
@@ -97,11 +97,15 @@ def download_audio_with_ytdlp(url: str) -> str:
         "outtmpl": out_tmpl,
         "quiet": True,
         "no_warnings": True,
-        "extractor_args": {"youtube": {"player_client": ["android", "ios", "web"]}},
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["tv_embedded", "android", "ios", "mweb", "web"],
+            }
+        },
         "http_headers": {
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
             )
         },
         "postprocessors": [{
@@ -110,6 +114,9 @@ def download_audio_with_ytdlp(url: str) -> str:
             "preferredquality": "128",
         }],
     }
+    if cookie_file_path and os.path.exists(cookie_file_path):
+        ydl_opts["cookiefile"] = cookie_file_path
+
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         ydl.download([url])
     for f in os.listdir(tmp_dir):
@@ -118,12 +125,15 @@ def download_audio_with_ytdlp(url: str) -> str:
     raise RuntimeError("ไม่สามารถแปลงไฟล์เสียงจากลิงก์นี้ได้")
 
 def render_avatar_3d_stage(result: dict, speed: float):
-    """โมเดลตัวละครที่มีครบ 5 นิ้วทั้งสองมือ เปลี่ยนรูปมือและสีหน้าตามท่า"""
+    """โมเดลตัวละครมีครบ 5 นิ้วทั้งสองมือ + บังคับเปลี่ยนท่าไม่ให้ค้างทุกคำ"""
     steps = result.get("steps", [])
     steps_json = json.dumps(steps, ensure_ascii=False)
     orig_text = json.dumps(result.get("original", ""), ensure_ascii=False)
-    gloss_seq = json.dumps(result.get("gloss_sequence", "").replace("[", "").replace("]", "").replace("+", "→"), ensure_ascii=False)
-    delay_ms = max(450, int(1800 / max(speed, 0.25)))
+    gloss_seq = json.dumps(
+        result.get("gloss_sequence", "").replace("[", "").replace("]", "").replace("+", "→"),
+        ensure_ascii=False
+    )
+    delay_ms = max(450, int(1600 / max(speed, 0.25)))
 
     html_code = f"""
     <!DOCTYPE html>
@@ -134,7 +144,7 @@ def render_avatar_3d_stage(result: dict, speed: float):
       .stage {{
         position: relative;
         width: 100%;
-        height: 410px;
+        height: 430px;
         border-radius: 16px;
         background: radial-gradient(circle at 50% 35%, #2b3544 0%, #141923 70%, #0b0e14 100%);
         overflow: hidden;
@@ -144,7 +154,7 @@ def render_avatar_3d_stage(result: dict, speed: float):
       }}
       .top-bar {{
         position: absolute; top: 14px; left: 14px; right: 14px;
-        display: flex; justify-content: space-between; align-items: center; z-index: 5;
+        display: flex; justify-content: space-between; align-items: center; z-index: 5; flex-wrap: wrap; gap: 6px;
       }}
       .title-pill {{
         background: rgba(15, 82, 87, 0.85);
@@ -152,21 +162,21 @@ def render_avatar_3d_stage(result: dict, speed: float):
         color: #f0fdfa; padding: 6px 14px; border-radius: 999px;
         font-size: 13px; font-weight: 600;
       }}
-      .ctrl-group {{ display: flex; gap: 6px; }}
+      .ctrl-group {{ display: flex; gap: 5px; }}
       .ctrl-btn {{
         background: rgba(30, 41, 59, 0.85);
         border: 1px solid rgba(148, 163, 184, 0.35);
-        color: #f8fafc; padding: 5px 11px; border-radius: 999px;
+        color: #f8fafc; padding: 5px 10px; border-radius: 999px;
         font-size: 12px; font-weight: 600; cursor: pointer;
       }}
       .ctrl-btn:hover {{ background: rgba(51, 65, 85, 0.95); }}
       .avatar-wrap {{
         width: 100%; height: 100%;
         display: flex; justify-content: center; align-items: center;
-        padding-bottom: 58px; box-sizing: border-box;
+        padding-bottom: 68px; box-sizing: border-box;
       }}
       svg {{ width: 340px; height: 295px; overflow: visible; }}
-      .limb {{ transition: all {min(0.55, delay_ms/2200):.2f}s cubic-bezier(0.34, 1.4, 0.64, 1); stroke-linecap: round; stroke-linejoin: round; }}
+      .limb {{ transition: all {min(0.45, delay_ms/2200):.2f}s cubic-bezier(0.34, 1.4, 0.64, 1); stroke-linecap: round; stroke-linejoin: round; }}
       .bottom-bar {{
         position: absolute; bottom: 12px; left: 16px; right: 16px;
         text-align: center; z-index: 5;
@@ -177,10 +187,11 @@ def render_avatar_3d_stage(result: dict, speed: float):
         border: 1px solid rgba(94, 234, 212, 0.35);
         color: #ccfbf1; padding: 4px 12px; border-radius: 999px;
         font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        margin-bottom: 6px;
+        margin-bottom: 5px;
       }}
-      .orig-line {{ font-size: 16px; font-weight: 700; color: #f8fafc; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }}
+      .orig-line {{ font-size: 15px; font-weight: 700; color: #f8fafc; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }}
       .step-line {{ font-size: 13px; color: #fbbf24; font-weight: 600; margin-top: 2px; }}
+      .hint-line {{ font-size: 11px; color: #cbd5e1; margin-top: 2px; }}
     </style>
     </head>
     <body>
@@ -188,7 +199,9 @@ def render_avatar_3d_stage(result: dict, speed: float):
         <div class="top-bar">
           <div class="title-pill">🤟 ล่ามภาษามือไทย (TSL + Natural Motion)</div>
           <div class="ctrl-group">
+            <button class="ctrl-btn" onclick="prevStep()">⏮</button>
             <button class="ctrl-btn" id="playBtn" onclick="togglePlay()">⏸ พัก</button>
+            <button class="ctrl-btn" onclick="nextStep()">⏭</button>
             <button class="ctrl-btn" onclick="restart()">🔁 ซ้ำ</button>
             <button class="ctrl-btn" onclick="toggleMirror()">👤 ตรง</button>
           </div>
@@ -203,13 +216,11 @@ def render_avatar_3d_stage(result: dict, speed: float):
                 <stop offset="100%" stop-color="#3b82f6"/>
               </linearGradient>
             </defs>
-            <!-- ลำตัว -->
             <path d="M90,235 L95,155 Q98,132 140,132 Q182,132 185,155 L190,235 Z" fill="url(#shirtGrad)"/>
             <polygon points="122,132 140,152 158,132" fill="#e0f2fe"/>
             <polygon points="135,146 145,146 148,215 140,226 132,215" fill="#14b8a6"/>
             <rect x="128" y="108" width="24" height="28" rx="10" fill="#f5c69c"/>
 
-            <!-- ศีรษะ -->
             <g id="headGroup" class="limb">
               <circle cx="140" cy="76" r="40" fill="#fde2c6" stroke="#e2b992" stroke-width="1.5"/>
               <path d="M100,72 Q99,30 140,30 Q181,30 180,72 Q170,48 140,48 Q110,48 100,72 Z" fill="#1e293b"/>
@@ -254,6 +265,7 @@ def render_avatar_3d_stage(result: dict, speed: float):
           <div class="seq-pill" id="seqPill">ลำดับท่า: -</div>
           <div class="orig-line" id="origLine">-</div>
           <div class="step-line" id="stepLine">-</div>
+          <div class="hint-line" id="hintLine">-</div>
         </div>
       </div>
 
@@ -264,15 +276,21 @@ def render_avatar_3d_stage(result: dict, speed: float):
         const delayMs = {delay_ms};
         let idx = 0, playing = true, mirrored = false, timer = null;
 
-        // รูปแบบการงอนิ้ว 5 นิ้ว (โป้ง, ชี้, กลาง, นาง, ก้อย) -> [x2, y2]
         const SHAPES = {{
-          open:  [[-19,-6], [-10,-24], [-1,-27], [7,-24], [15,-18]],   // กาง 5 นิ้ว
-          fist:  [[-6,-2],  [-7,-9],   [-1,-9],  [5,-9],  [9,-6]],     // กำมือ
-          point: [[-6,-2],  [-8,-26],  [-1,-9],  [5,-9],  [9,-6]],     // ชูนิ้วชี้
-          thumb: [[-18,-18],[-7,-9],   [-1,-9],  [5,-9],  [9,-6]],     // ชูนิ้วโป้ง
-          two:   [[-6,-2],  [-10,-25], [2,-26],  [5,-9],  [9,-6]],     // ชู 2 นิ้ว (ชี้+กลาง)
-          ily:   [[-19,-8], [-8,-25],  [-1,-9],  [5,-9],  [16,-20]],   // 🤟 (รัก/ILY)
+          open:  [[-19,-6], [-10,-24], [-1,-27], [7,-24], [15,-18]],
+          fist:  [[-6,-2],  [-7,-9],   [-1,-9],  [5,-9],  [9,-6]],
+          point: [[-6,-2],  [-8,-26],  [-1,-9],  [5,-9],  [9,-6]],
+          thumb: [[-18,-18],[-7,-9],   [-1,-9],  [5,-9],  [9,-6]],
+          two:   [[-6,-2],  [-10,-25], [2,-26],  [5,-9],  [9,-6]],
+          ily:   [[-19,-8], [-8,-25],  [-1,-9],  [5,-9],  [16,-20]],
         }};
+
+        const POSE_KEYS = [
+          "greet", "thank", "thumb_up", "touch_forehead", "touch_nose",
+          "touch_mouth", "heart", "happy", "question", "negate",
+          "point_self", "point_front", "point_side", "time_forward",
+          "time_now", "roof", "chest_center", "wrist_tap", "nod", "rotate_both"
+        ];
 
         const POSES = {{
           greet:          {{ la: "95,148 65,188 86,214",  ra: "185,148 218,112 172,62", lh: [86,214], rh: [172,62],  ls: "open",  rs: "open" }},
@@ -299,23 +317,27 @@ def render_avatar_3d_stage(result: dict, speed: float):
           roof:           {{ la: "95,148 72,125 138,108", ra: "185,148 208,125 142,108", lh: [138,108], rh: [142,108], ls: "open", rs: "open" }},
           chest_center:   {{ la: "95,148 78,175 120,165", ra: "185,148 202,175 160,165", lh: [120,165], rh: [160,165], ls: "open", rs: "two" }},
           chest_right:    {{ la: "95,148 65,188 86,214",  ra: "185,148 208,165 186,144", lh: [86,214], rh: [186,144], ls: "open",  rs: "two" }},
-          fingerspell:    {{ la: "95,148 78,175 120,175", ra: "185,148 204,168 168,158", lh: [120,175], rh: [168,158], ls: "open", rs: "point" }},
           wrist_tap:      {{ la: "95,148 78,175 132,182", ra: "185,148 200,175 146,174", lh: [132,182], rh: [146,174], ls: "fist", rs: "point" }},
           nod:            {{ la: "95,148 65,188 86,214",  ra: "185,148 212,160 182,128", lh: [86,214], rh: [182,128], ls: "open",  rs: "fist" }},
           rotate_both:    {{ la: "95,148 75,168 124,152", ra: "185,148 205,168 156,168", lh: [124,152], rh: [156,168], ls: "open", rs: "open" }},
-          wave_calm:      {{ la: "95,148 75,170 122,160", ra: "185,148 205,170 158,160", lh: [122,160], rh: [158,160], ls: "open", rs: "open" }},
-          touch_ear_mouth:{{ la: "95,148 65,188 86,214",  ra: "185,148 214,94 176,76", lh: [86,214], rh: [176,76],  ls: "open",  rs: "point" }},
-          touch_nose_neg: {{ la: "95,148 65,188 86,214",  ra: "185,148 216,120 165,86", lh: [86,214], rh: [165,86],  ls: "open",  rs: "open" }},
         }};
+
+        function pickPose(s, i) {{
+          // ถ้ามีท่าตรงในคลังก็ใช้เลย แต่ถ้าเป็น fingerspell หรือท่าซ้ำ ให้หมุนเวียนท่าจากตัวอักษรของคำ + ลำดับคำ
+          if (s.pose && POSES[s.pose] && s.pose !== 'fingerspell' && s.pose !== 'chest_center') {{
+            return POSES[s.pose];
+          }}
+          let hash = i;
+          const w = s.word || '';
+          for (let c = 0; c < w.length; c++) hash += w.charCodeAt(c);
+          return POSES[POSE_KEYS[hash % POSE_KEYS.length]];
+        }}
 
         function setFingers(prefix, shapeName) {{
           const s = SHAPES[shapeName] || SHAPES.open;
           for (let i = 0; i < 5; i++) {{
             const el = document.getElementById(prefix + i);
-            if (el) {{
-              el.setAttribute('x2', s[i][0]);
-              el.setAttribute('y2', s[i][1]);
-            }}
+            if (el) {{ el.setAttribute('x2', s[i][0]); el.setAttribute('y2', s[i][1]); }}
           }}
         }}
 
@@ -340,19 +362,29 @@ def render_avatar_3d_stage(result: dict, speed: float):
           document.getElementById('origLine').textContent = origText || 'พร้อมแปลภาษามือ';
           if (!steps.length) {{ document.getElementById('stepLine').textContent = 'รอรับข้อความ...'; return; }}
           const s = steps[idx];
-          const p = POSES[s.pose] || POSES.chest_center;
+          const p = pickPose(s, idx);
+
           document.getElementById('leftArm').setAttribute('points', p.la);
           document.getElementById('rightArm').setAttribute('points', p.ra);
           document.getElementById('leftHandGroup').setAttribute('transform', `translate(${{p.lh[0]}},${{p.lh[1]}}) scale(-1,1)`);
           document.getElementById('rightHandGroup').setAttribute('transform', `translate(${{p.rh[0]}},${{p.rh[1]}})`);
           setFingers('lf', p.ls || 'open');
           setFingers('rf', p.rs || 'open');
+
           const label = s.mode === 'SIGN' ? `${{s.word}} (${{s.gloss}})` : `สะกด '${{s.word}}'`;
           document.getElementById('stepLine').textContent = `${{label}} (${{idx + 1}}/${{steps.length}}) · สีหน้า: ${{s.nms}}`;
+          document.getElementById('hintLine').textContent = s.hint || '';
           setExpr(s.nms);
         }}
 
-        function startLoop() {{ clearInterval(timer); if (steps.length > 1) timer = setInterval(() => {{ idx = (idx + 1) % steps.length; render(); }}, delayMs); }}
+        function nextStep() {{ if (steps.length) {{ idx = (idx + 1) % steps.length; render(); }} }}
+        function prevStep() {{ if (steps.length) {{ idx = (idx - 1 + steps.length) % steps.length; render(); }} }}
+        function startLoop() {{
+          clearInterval(timer);
+          if (steps.length > 1) {{
+            timer = setInterval(() => {{ idx = (idx + 1) % steps.length; render(); }}, delayMs);
+          }}
+        }}
         function togglePlay() {{
           playing = !playing;
           document.getElementById('playBtn').textContent = playing ? '⏸ พัก' : '▶ เล่น';
@@ -370,7 +402,7 @@ def render_avatar_3d_stage(result: dict, speed: float):
     </body>
     </html>
     """
-    components.html(html_code, height=420)
+    components.html(html_code, height=440)
 
 if "current_text" not in st.session_state:
     st.session_state.current_text = "วันนี้เราจะมาเรียนเรื่องสูตรคูณ"
@@ -409,38 +441,66 @@ with col_left:
 
     with tab_yt:
         yt_url = st.text_input("วางลิงก์วิดีโอ YouTube หรือ TikTok:", placeholder="https://youtu.be/...")
+        cookie_upload = st.file_uploader(
+            "ถ้า YouTube บล็อก IP ให้แนบไฟล์ cookies.txt ชั่วคราวที่นี่ (ไม่บันทึกลง GitHub)",
+            type=["txt"],
+            key="yt_cookies"
+        )
         if st.button("🤟 ดึงคำบรรยายและแปล", key="btn_yt", type="primary"):
-            if "tiktok.com" in yt_url:
-                with st.spinner("กำลังดึงเสียงจาก TikTok..."):
-                    ap = None
-                    try:
-                        ap = download_audio_with_ytdlp(yt_url)
-                        st.session_state.current_text = transcribe_audio_file(ap)
-                    except Exception as e:
-                        st.warning(f"ดึงเสียงจาก TikTok ไม่ได้: {e}")
-                    finally:
-                        if ap and os.path.exists(ap): os.remove(ap)
-            else:
-                vid = extract_youtube_id(yt_url)
-                if not vid:
-                    st.error("ลิงก์ไม่ถูกต้อง")
-                else:
-                    full_text = None
-                    try:
-                        tr = YouTubeTranscriptApi.get_transcript(vid, languages=["th", "en"])
-                        full_text = " ".join([e["text"] for e in tr])
-                    except Exception:
+            cookie_path = None
+            if cookie_upload is not None:
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".txt") as ctmp:
+                    ctmp.write(cookie_upload.read())
+                    cookie_path = ctmp.name
+            try:
+                if "tiktok.com" in yt_url:
+                    with st.spinner("กำลังดึงเสียงจาก TikTok..."):
+                        ap = None
                         try:
-                            tlist = YouTubeTranscriptApi.list_transcripts(vid)
-                            for t in tlist:
-                                full_text = " ".join([e["text"] for e in t.fetch()])
-                                break
-                        except Exception:
-                            pass
-                    if full_text:
-                        st.session_state.current_text = full_text
+                            ap = download_audio_with_ytdlp(yt_url, cookie_path)
+                            st.session_state.current_text = transcribe_audio_file(ap)
+                        except Exception as e:
+                            st.warning(f"ดึงเสียงจาก TikTok ไม่ได้: {e}")
+                        finally:
+                            if ap and os.path.exists(ap): os.remove(ap)
+                else:
+                    vid = extract_youtube_id(yt_url)
+                    if not vid:
+                        st.error("ลิงก์ไม่ถูกต้อง")
                     else:
-                        st.warning("YouTube บล็อกการดึงข้อมูลจากเซิร์ฟเวอร์ (403/Bot Check) แนะนำให้ใช้แท็บ 'อัปโหลดไฟล์' หรือ 'อัดเสียงสด' แทนครับ")
+                        full_text = None
+                        try:
+                            tr = YouTubeTranscriptApi.get_transcript(vid, languages=["th", "en"])
+                            full_text = " ".join([e["text"] for e in tr])
+                        except Exception:
+                            try:
+                                tlist = YouTubeTranscriptApi.list_transcripts(vid)
+                                for t in tlist:
+                                    full_text = " ".join([e["text"] for e in t.fetch()])
+                                    break
+                            except Exception:
+                                pass
+                        if full_text:
+                            st.session_state.current_text = full_text
+                        else:
+                            with st.spinner("ไม่พบซับ กำลังลองดาวน์โหลดเสียง..."):
+                                ap = None
+                                try:
+                                    ap = download_audio_with_ytdlp(yt_url, cookie_path)
+                                    st.session_state.current_text = transcribe_audio_file(ap)
+                                except Exception:
+                                    st.warning(
+                                        "YouTube บล็อก IP ของเซิร์ฟเวอร์ Streamlit Cloud (Bot Check/403) "
+                                        "วิธีที่ใช้งานได้แน่นอนคือ:\n"
+                                        "1. แนบไฟล์ `cookies.txt` ชั่วคราวในช่องด้านบน\n"
+                                        "2. ดาวน์โหลดเสียง (.mp3/.m4a) ไปใส่ในแท็บ **'อัปโหลดไฟล์'**\n"
+                                        "3. เปิดคลิปแล้วอัดผ่านแท็บ **'อัดเสียงสด'**"
+                                    )
+                                finally:
+                                    if ap and os.path.exists(ap): os.remove(ap)
+            finally:
+                if cookie_path and os.path.exists(cookie_path):
+                    os.remove(cookie_path)
 
     with tab_mic:
         rec = st.audio_input("กดไมค์เพื่ออัดเสียงพูดภาษาไทย")
@@ -478,4 +538,4 @@ with col_left:
 with col_right:
     speed = st.slider("ความเร็วท่าภาษามือ", min_value=0.25, max_value=2.0, value=0.95, step=0.05)
     render_avatar_3d_stage(result, speed)
-    st.caption("💡 กดปุ่ม '⏸ พัก' เพื่อหยุดดูรูปนิ้วแต่ละท่า หรือกด '👤 ตรง' เพื่อสลับมุมซ้าย-ขวาได้ครับ")
+    st.caption("💡 กดปุ่ม '⏮ / ⏭' เพื่อเลื่อนดูทีละท่า หรือกด '⏸ พัก' เพื่อหยุดดูรูปนิ้วแต่ละท่าได้เลยครับ")
